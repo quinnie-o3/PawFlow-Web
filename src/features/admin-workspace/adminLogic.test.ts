@@ -2,10 +2,78 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultAdminFilters, filterAdminRecords, invalidAdminDateRange } from "./adminLogic";
 import { normalizeSearch } from "../../lib/search";
-import { records as users } from "../admin-users/data/mock";
-import { records as providers } from "../admin-providers/data/mock";
+import type { AdminRecord } from "./types";
 import { records as categories } from "../admin-categories/data/mock";
 import { records as logs } from "../admin-activity-logs/data/mock";
+
+const users: readonly AdminRecord[] = [
+  {
+    id: "user-1",
+    title: "Tài khoản · Hà Linh",
+    cells: ["Hà Linh", "halinh@example.com", "Khách hàng", "20/09/2026", "Hoạt động"],
+    status: { label: "Hoạt động", tone: "success" },
+    tags: ["customer"],
+    description: "Fixture",
+    details: [],
+  },
+  {
+    id: "user-2",
+    title: "Tài khoản · Dane Nguyen",
+    cells: ["Dane Nguyen", "dane@example.com", "Chủ cơ sở", "18/09/2026", "Hoạt động"],
+    status: { label: "Hoạt động", tone: "success" },
+    tags: ["owner"],
+    description: "Fixture",
+    details: [],
+  },
+];
+
+const providers: readonly AdminRecord[] = [
+  {
+    id: "provider-1",
+    title: "Hồ sơ · Mộc Pet Care",
+    cells: ["Mộc Pet Care", "Tuấn Anh", "29/09/2026", "Grooming", "Chờ duyệt"],
+    status: { label: "Chờ duyệt", tone: "warning" },
+    tags: ["pending"],
+    description: "Fixture",
+    details: [],
+  },
+  {
+    id: "provider-2",
+    title: "Hồ sơ · PawNest Spa",
+    cells: ["PawNest Spa", "Trần Minh", "28/09/2026", "Trông giữ", "Chờ duyệt"],
+    status: { label: "Chờ duyệt", tone: "warning" },
+    tags: ["pending"],
+    description: "Fixture",
+    details: [],
+  },
+  {
+    id: "provider-3",
+    title: "Hồ sơ · Miu & Me",
+    cells: ["Miu & Me", "Ngọc Hà", "27/09/2026", "Spa thú cưng", "Chờ duyệt"],
+    status: { label: "Chờ duyệt", tone: "warning" },
+    tags: ["pending"],
+    description: "Fixture",
+    details: [],
+  },
+  {
+    id: "provider-4",
+    title: "Hồ sơ · Tiny Paws Care",
+    cells: ["Tiny Paws Care", "Phương Lan", "26/09/2026", "Chăm sóc", "Chờ duyệt"],
+    status: { label: "Chờ duyệt", tone: "warning" },
+    tags: ["pending"],
+    description: "Fixture",
+    details: [],
+  },
+  {
+    id: "provider-6",
+    title: "Hồ sơ · Cozy Pet",
+    cells: ["Cozy Pet", "Quốc Bảo", "18/09/2026", "Trông giữ", "Từ chối"],
+    status: { label: "Từ chối", tone: "danger" },
+    tags: ["rejected"],
+    description: "Fixture",
+    details: [],
+  },
+];
 
 test("Vietnamese names can be found with accents, without accents, mixed case and whitespace", () => {
   for (const query of ["Hà Linh", "ha linh", "  HA   LINH "]) {

@@ -14,9 +14,14 @@ const initial = state,
 export const privateCache = new QueryCache();
 let channel: BroadcastChannel | undefined;
 let ending = false;
+let manualLogout = false;
 let pendingLogout: string | null = null;
 const logoutKey = "pawflow.pending-logout";
 export const hasPendingLogout = () => ending;
+export const isManualLogout = () => manualLogout;
+export function consumeManualLogout() {
+  manualLogout = false;
+}
 function rememberLogout(generation: string | null) {
   pendingLogout = generation;
   try {
@@ -35,7 +40,11 @@ export const subscribe = (fn: () => void) => {
 };
 export const snapshot = () => state;
 export const serverSnapshot = () => initial;
-export function clearClient(status: ClientState["status"] = "anonymous") {
+export function clearClient(
+  status: ClientState["status"] = "anonymous",
+  options?: { manualLogout?: boolean },
+) {
+  manualLogout = Boolean(options?.manualLogout);
   controllers.forEach((c) => c.abort());
   controllers.clear();
   privateCache.changeSession(null);
@@ -46,6 +55,7 @@ export function notifySessionChange() {
   channel?.postMessage("changed");
 }
 export function acceptSession(view: SessionView) {
+  manualLogout = false;
   if (
     state.session?.generation === view.generation &&
     state.session.user?.id === view.user?.id &&
@@ -188,7 +198,7 @@ export async function logout() {
   const generation = pendingLogout ?? state.session?.generation ?? "";
   ending = true;
   rememberLogout(generation);
-  clearClient();
+  clearClient("anonymous", { manualLogout: true });
   channel?.postMessage("ending");
   try {
     let revoked = true;
@@ -209,11 +219,11 @@ export async function logout() {
     }
     ending = false;
     rememberLogout(null);
-    clearClient();
+    clearClient("anonymous", { manualLogout: true });
     notifySessionChange();
     return revoked;
   } catch (error) {
-    clearClient("error");
+    clearClient("error", { manualLogout: true });
     throw error;
   }
 }

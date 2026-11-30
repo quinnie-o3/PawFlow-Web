@@ -1,16 +1,27 @@
 "use client";
 
-import { vi } from "@/lib/locale";
+import { formatMessage, vi } from "@/lib/locale";
 
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Menu } from "lucide-react";
 import UserAvatar from "@/components/ui/UserAvatar";
+import { useSession } from "@/features/session/SessionProvider";
 import AdminNavigation from "./AdminNavigation";
 import styles from "../adminShell.module.css";
 
 export default function AdminHeader() {
+  const { status, session } = useSession();
+  const adminName =
+    status === "authenticated" &&
+    session?.user?.role === "ADMIN" &&
+    session.user.fullName.trim()
+      ? session.user.fullName.trim()
+      : null;
+  const adminAreaLabel = adminName
+    ? formatMessage(vi.admin.shell.header.adminIdentity, { name: adminName })
+    : vi.admin.shell.header.liveArea;
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -27,7 +38,7 @@ export default function AdminHeader() {
   return <header className={styles.header}>
     <Link href="/admin" prefetch={false} className={styles.logo} aria-label={vi.admin.shell.header.homeLabel}><Image src="/logo.png" width={60} height={60} alt="" /><Image src="/name.png" width={115} height={30} alt="PawFlow" /></Link>
     <div className={styles.desktopNavigation}><AdminNavigation label="Menu Admin" compact /></div>
-    <div className={styles.headerActions}><span className={styles.adminIdentity} aria-label={vi.admin.shell.header.mockArea}><UserAvatar size={44} /></span>
+    <div className={styles.headerActions}><span className={styles.adminIdentity} aria-label={adminAreaLabel}><UserAvatar size={44} /></span>
       <span className={styles.language} title={vi.admin.shell.header.languageUnavailable}>VI / EN</span>
       <details ref={menu} className={styles.mobileMenu} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
         <summary aria-label={vi.admin.shell.header.openMenu}><Menu size={22} aria-hidden="true" /></summary>

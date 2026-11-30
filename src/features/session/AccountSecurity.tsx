@@ -90,7 +90,7 @@ export default function AccountSecurity() {
     };
   }, []);
   function ended() {
-    clearClient();
+    clearClient("anonymous", { manualLogout: true });
     notifySessionChange();
     router.replace("/login");
   }

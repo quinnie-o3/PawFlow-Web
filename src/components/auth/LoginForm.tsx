@@ -10,7 +10,7 @@ import { useLoginCustomer } from "@/features/auth/hooks/useLoginCustomer";
 import { useTurnstileProtectedSubmit } from "@/features/auth/hooks/useTurnstileProtectedSubmit";
 import { describeSubmitBlock } from "@/features/auth/turnstile/protectedSubmit";
 import { TURNSTILE_ACTIONS } from "@/features/auth/turnstile/turnstileConfig";
-import { roleHome } from "@/features/session/model";
+import { resolvePostLoginPath } from "@/features/session/routeAccess";
 import AuthSessionNotice from "@/features/session/AuthSessionNotice";
 import { useSession } from "@/features/session/SessionProvider";
 import AuthInput from "./AuthInput";
@@ -36,7 +36,13 @@ export default function LoginForm() {
           turnstileToken,
         }),
       );
-      if (session.user) router.push(roleHome(session.user.role));
+      if (session.user) {
+        const nextParam =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("next")
+            : null;
+        router.replace(resolvePostLoginPath(session.user.role, nextParam));
+      }
     } catch (submitError) {
       // Request errors are exposed by the hook; blocked submissions (no token, cooldown) are explained here.
       const blocked = describeSubmitBlock(submitError);

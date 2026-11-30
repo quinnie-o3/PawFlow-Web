@@ -1,106 +1,630 @@
-import { vi, formatMessage } from "@/lib/locale";
-import { useEffect, useRef, useState } from "react";
-import { mockStaffContext } from "../data/staffBookingsMock";
-import { formatStaffBookingDate, formatStaffPrice, staffActionLabels, staffBookingActions, staffBookingEnd, staffStatusLabels } from "../staffBookingLogic";
-import type { StaffActionResult, StaffBooking, StaffBookingCommand, StaffBookingStatus, StaffBookingTarget } from "../types";
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+import { formatMessage, vi } from "@/lib/locale";
+import {
+  evaluateStaffTimeNotice,
+  formatBookingSlotRange,
+  formatBookingTimestamp,
+  formatCalendarDate,
+  formatVndAmount,
+  getStaffBookingActions,
+  getStaffErrorMessage,
+  STAFF_ACTION_LABELS,
+  STAFF_ACTION_TARGET_STATUS,
+  STAFF_STATUS_LABELS,
+} from "../staffBookingLogic";
+import type {
+  StaffBooking,
+  StaffBookingAction,
+  StaffBookingDetailState,
+  StaffBookingDraftState,
+  StaffBookingFeedback,
+} from "../types";
 import StaffDialog from "./StaffDialog";
 import StaffStatusBadge from "./StaffStatusBadge";
 import styles from "../staffBookings.module.css";
 
-type Action = { target: StaffBookingTarget; expectedStatus: StaffBookingStatus };
-
-function ActionConfirmation({ booking, action, now, result, processing, onSubmit, onBack }: {
-  booking: StaffBooking;
-  action: Action;
-  now: number;
-  result: StaffActionResult | null;
-  processing: boolean;
-  onSubmit: (command: StaffBookingCommand) => void;
-  onBack: () => void;
-}) {
-  const [reason, setReason] = useState("");
-  const [attested, setAttested] = useState(false);
-  const title = useRef<HTMLHeadingElement>(null);
-  const feedback = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { title.current?.focus(); }, []);
-  useEffect(() => { if (result) feedback.current?.focus(); }, [result]);
-  const requiresReason = action.target === "rejected" || action.target === "noShow";
-  const requiresOutcome = action.target === "completed" || action.target === "noShow";
-  const failed = result?.outcome === "error";
-  const succeeded = result?.outcome === "success";
-
-  return <form className={styles.confirmation} noValidate aria-busy={processing} onSubmit={(event) => {
-    event.preventDefault();
-    if (!succeeded && !processing) onSubmit({ bookingId: booking.id, expectedStatus: action.expectedStatus, targetStatus: action.target, reason, confirmedActualOutcome: attested });
-  }}>
-    <h3 ref={title} tabIndex={-1}>{formatMessage(vi.staff.bookings.details.confirmationTitle, { action: staffActionLabels[action.target] })}</h3>
-    <p>#{booking.id} · {staffStatusLabels[action.expectedStatus]} → {staffStatusLabels[action.target]}</p>
-    <p>{formatMessage(vi.staff.bookings.details.mockTime, { time: formatStaffBookingDate(new Date(now).toISOString()) })}</p>
-    {action.target === "completed" && <p>{vi.staff.bookings.details.completionHint}</p>}
-    {requiresReason && <label className={styles.field}>{vi.staff.bookings.details.reasonLabel}<textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} required disabled={succeeded || processing}
-        aria-invalid={failed && !reason.trim() ? true : undefined} aria-describedby={failed ? "staff-operation-error" : undefined} />
-    </label>}
-    {requiresOutcome && <label className={styles.check}>
-      <input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} required disabled={succeeded || processing}
-        aria-invalid={failed && !attested ? true : undefined} aria-describedby={failed ? "staff-operation-error" : undefined} />
-      {action.target === "completed" ? vi.staff.bookings.details.attestCompleted : vi.staff.bookings.details.attestNoShow}
-    </label>}
-    {failed && <p ref={feedback} tabIndex={-1} id="staff-operation-error" role="alert" className={styles.operationError}>{result.message}</p>}
-    {succeeded && <p ref={feedback} tabIndex={-1} role="status" className={styles.operationSuccess}>{formatMessage(vi.staff.bookings.details.sessionResult, { message: result.message })}</p>}
-    {processing && <p role="status">{vi.staff.bookings.details.processingNotice}</p>}
-    <div className={styles.formButtons}>
-      <button type="button" className={styles.secondaryButton} disabled={processing} onClick={onBack}>{succeeded ? vi.staff.bookings.details.backToDetails : vi.staff.bookings.details.back}</button>
-      {!succeeded && <button type="submit" className={styles.primaryButton} disabled={processing}>{processing ? vi.staff.bookings.details.processing : vi.staff.bookings.details.confirmAction}</button>}
-    </div>
-  </form>;
-}
-
-export default function StaffBookingDetails({ booking, now, result, processing, onStartAction, onSubmit, onClose }: {
-  booking: StaffBooking;
-  now: number;
-  result: StaffActionResult | null;
-  processing: boolean;
-  onStartAction: () => void;
-  onSubmit: (command: StaffBookingCommand) => void;
+type Props = {
+  bookingId: string;
+  summaryBooking: StaffBooking | null;
+  detailState: StaffBookingDetailState;
+  draftState: StaffBookingDraftState;
+  feedback: StaffBookingFeedback | null;
+  cooldownSeconds: number;
+  locked: boolean;
+  onRetryDetail: () => void;
+  onReloadList: () => void;
+  onBeginAction: (action: StaffBookingAction) => void;
+  onCancelAction: () => void;
+  onReasonChange: (value: string) => void;
+  onSubmitAction: (action: StaffBookingAction, reason: string) => void;
+  onReconcileUnknown: () => void;
   onClose: () => void;
-}) {
-  const [action, setAction] = useState<Action | null>(null);
-  const detailsTitle = useRef<HTMLHeadingElement>(null);
-  const returning = useRef(false);
+};
+
+export default function StaffBookingDetails({
+  bookingId,
+  summaryBooking,
+  detailState,
+  draftState,
+  feedback,
+  cooldownSeconds,
+  locked,
+  onRetryDetail,
+  onReloadList,
+  onBeginAction,
+  onCancelAction,
+  onReasonChange,
+  onSubmitAction,
+  onReconcileUnknown,
+  onClose,
+}: Props) {
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const confirmationRef = useRef<HTMLHeadingElement>(null);
+  const composingRef = useRef(false);
+  const [localReason, setLocalReason] = useState<{
+    synced: string;
+    draft: string;
+  }>({ synced: draftState.reason, draft: draftState.reason });
+
+  const reasonValue =
+    localReason.synced === draftState.reason
+      ? localReason.draft
+      : draftState.reason;
+
+  const busy =
+    draftState.phase === "submitting" || draftState.phase === "reconciling";
+  const booking = detailState.data ?? summaryBooking;
+  const isDetailReady =
+    detailState.status === "ready" && detailState.data !== null;
+  const actions = booking ? getStaffBookingActions(booking) : [];
+
+  const activeAction =
+    draftState.bookingId === bookingId ? draftState.action : null;
+  const isUnknown =
+    activeAction !== null &&
+    (draftState.phase === "unknown" || draftState.phase === "reconciling");
+
   useEffect(() => {
-    if (!action && returning.current) {
-      detailsTitle.current?.focus();
-      returning.current = false;
+    if (feedback && feedback.bookingId === bookingId) {
+      feedbackRef.current?.focus();
     }
-  }, [action]);
-  const actions = staffBookingActions(booking, mockStaffContext, now);
-  const end = staffBookingEnd(booking);
-  return <StaffDialog title={formatMessage(vi.staff.bookings.details.title, { bookingId: booking.id })} busy={processing} onClose={onClose}>
-    <h3 ref={detailsTitle} tabIndex={-1} className={styles.detailHeading}>{vi.staff.bookings.details.informationTitle}</h3>
-    <StaffStatusBadge status={booking.status} />
-    <dl className={styles.facts}>
-      <div><dt>{vi.staff.bookings.details.customerLabel}</dt><dd>{booking.customerName}</dd></div>
-      <div><dt>{vi.staff.bookings.details.contactLabel}</dt><dd>{booking.contactPhone || vi.staff.bookings.details.noPhone}</dd></div>
-      <div><dt>{vi.staff.bookings.details.petLabel}</dt><dd>{booking.petName} · {booking.petSpecies}{booking.petBreed && ` · ${booking.petBreed}`}</dd></div>
-      {booking.petAge && <div><dt>{vi.staff.bookings.details.ageLabel}</dt><dd>{booking.petAge}</dd></div>}
-      {booking.petWeightKg != null && <div><dt>{vi.staff.bookings.details.weightLabel}</dt><dd>{booking.petWeightKg} kg</dd></div>}
-      {booking.petAllergies && <div><dt>{vi.staff.bookings.details.allergiesLabel}</dt><dd className={styles.notes}>{booking.petAllergies}</dd></div>}
-      <div><dt>{vi.staff.bookings.details.serviceLabel}</dt><dd>{booking.serviceName}<small>{formatMessage(vi.staff.bookings.details.snapshotDuration, { duration: booking.durationMinutesSnapshot != null && booking.durationMinutesSnapshot > 0 ? formatMessage(vi.staff.bookings.details.durationMinutes, { count: booking.durationMinutesSnapshot }) : vi.staff.bookings.details.invalidDuration })}</small></dd></div>
-      <div><dt>{vi.staff.bookings.details.priceLabel}</dt><dd>{formatStaffPrice(booking.priceSnapshot)}</dd></div>
-      <div><dt>{vi.staff.bookings.details.appointmentTimeLabel}</dt><dd>{formatStaffBookingDate(booking.scheduledAt)}<small>Asia/Ho_Chi_Minh (UTC+7)</small></dd></div>
-      <div><dt>{vi.staff.bookings.details.expectedEndLabel}</dt><dd>{end === null ? vi.staff.bookings.details.unknownEnd : formatStaffBookingDate(new Date(end).toISOString())}</dd></div>
-      <div><dt>{vi.staff.bookings.details.notesLabel}</dt><dd className={styles.notes}>{booking.notes || vi.staff.bookings.details.noNotes}</dd></div>
-    </dl>
-    {action ? <ActionConfirmation key={action.target} booking={booking} action={action} now={now} result={result}
-      processing={processing} onSubmit={onSubmit}
-      onBack={() => { returning.current = true; setAction(null); onStartAction(); }} /> : actions.length > 0 ? <div className={styles.actionBlock}>
-      <p className={styles.permissionNote}>{vi.staff.bookings.details.actionRules}</p>
-      <div className={styles.actions}>{actions.map(({ target, label, disabledReason }) => <div key={target}>
-        <button type="button" disabled={processing || !!disabledReason} aria-describedby={disabledReason ? `staff-block-${target}` : undefined}
-          onClick={() => { onStartAction(); setAction({ target, expectedStatus: booking.status }); }}>{label}</button>
-        {disabledReason && <p id={`staff-block-${target}`} className={styles.disabledReason}>{disabledReason}</p>}
-      </div>)}</div>
-    </div> : <p className={styles.permissionNote}>{vi.staff.bookings.details.terminalNotice}</p>}
-    <p className={styles.muted}>{vi.staff.bookings.details.ownerPaymentNotice}</p>
-  </StaffDialog>;
+  }, [feedback, bookingId]);
+
+  const timeNoticeKind =
+    booking && activeAction && draftState.openedAtMs !== null
+      ? evaluateStaffTimeNotice(booking.slot, activeAction, draftState.openedAtMs)
+      : null;
+
+  const slotRangeText = booking ? formatBookingSlotRange(booking.slot) : "";
+  const timeNoticeMessage =
+    timeNoticeKind === "no-show-before-start"
+      ? formatMessage(vi.staff.bookings.timeNotice.noShowBeforeStart, {
+          slotRange: slotRangeText,
+        })
+      : timeNoticeKind === "complete-before-start"
+        ? formatMessage(vi.staff.bookings.timeNotice.completeBeforeStart, {
+            slotRange: slotRangeText,
+          })
+        : timeNoticeKind === "complete-before-end"
+          ? formatMessage(vi.staff.bookings.timeNotice.completeBeforeEnd, {
+              slotRange: slotRangeText,
+            })
+          : null;
+
+  function handleBeginAction(action: StaffBookingAction) {
+    composingRef.current = false;
+    setLocalReason({ synced: "", draft: "" });
+    onBeginAction(action);
+    window.requestAnimationFrame(() => confirmationRef.current?.focus());
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      composingRef.current ||
+      !activeAction ||
+      busy ||
+      locked ||
+      cooldownSeconds > 0 ||
+      isUnknown
+    ) {
+      return;
+    }
+    onSubmitAction(activeAction, reasonValue);
+  }
+
+  return (
+    <StaffDialog
+      title={formatMessage(vi.staff.bookings.details.title, { bookingId })}
+      subtitle={vi.staff.bookings.details.subtitle}
+      disableClose={busy}
+      restoreFocusFallbackId="staff-bookings-title"
+      onClose={onClose}
+    >
+      <div className={styles.dialogContent}>
+        {feedback && feedback.bookingId === bookingId && (
+          <div
+            ref={feedbackRef}
+            tabIndex={-1}
+            role={feedback.tone === "error" ? "alert" : "status"}
+            className={
+              feedback.tone === "error"
+                ? styles.operationError
+                : feedback.tone === "warning"
+                  ? styles.operationWarning
+                  : styles.operationSuccess
+            }
+          >
+            {feedback.message}
+          </div>
+        )}
+
+        {detailState.status === "loading" && !detailState.data && (
+          <div className={styles.feedback} role="status" aria-busy="true">
+            <p>{vi.staff.bookings.details.loading}</p>
+          </div>
+        )}
+
+        {detailState.status === "not-found" && (
+          <div className={styles.error} role="alert">
+            <h3>{vi.staff.bookings.details.notFoundTitle}</h3>
+            <p>{vi.staff.bookings.details.notFoundDescription}</p>
+            <div className={styles.inlineActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                disabled={busy || locked || cooldownSeconds > 0}
+                onClick={() => {
+                  onReloadList();
+                  onClose();
+                }}
+              >
+                {vi.staff.bookings.details.reloadList}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {detailState.status === "error" && (
+          <div className={styles.error} role="alert">
+            <h3>{vi.staff.bookings.details.errorTitle}</h3>
+            <p>
+              {detailState.error
+                ? getStaffErrorMessage(detailState.error, cooldownSeconds)
+                : vi.staff.workspace.errors.UNKNOWN_ERROR}
+            </p>
+            <div className={styles.inlineActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                disabled={busy || locked || cooldownSeconds > 0}
+                onClick={onRetryDetail}
+              >
+                <RefreshCw aria-hidden="true" size={14} />
+                {vi.staff.bookings.details.retryDetail}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isUnknown &&
+          activeAction &&
+          !isDetailReady &&
+          detailState.status !== "not-found" && (
+            <section className={styles.confirmation} aria-busy={busy}>
+              <h3 ref={confirmationRef} tabIndex={-1}>
+                {formatMessage(vi.staff.bookings.confirmation.heading, {
+                  action: STAFF_ACTION_LABELS[activeAction],
+                })}
+              </h3>
+              {booking && (
+                <p className={styles.transitionSummary}>
+                  {formatMessage(vi.staff.bookings.confirmation.transition, {
+                    from: STAFF_STATUS_LABELS[booking.status],
+                    to: STAFF_STATUS_LABELS[
+                      STAFF_ACTION_TARGET_STATUS[activeAction]
+                    ],
+                  })}
+                </p>
+              )}
+              {(activeAction === "reject" || activeAction === "no-show") && (
+                <label className={styles.field}>
+                  <span>
+                    {activeAction === "reject"
+                      ? vi.staff.bookings.confirmation.rejectReasonLabel
+                      : vi.staff.bookings.confirmation.noShowReasonLabel}
+                  </span>
+                  <textarea
+                    value={draftState.reason}
+                    readOnly
+                    disabled
+                    rows={3}
+                    placeholder={
+                      activeAction === "reject"
+                        ? vi.staff.bookings.confirmation.rejectReasonPlaceholder
+                        : vi.staff.bookings.confirmation.noShowReasonPlaceholder
+                    }
+                  />
+                </label>
+              )}
+              <div className={styles.warning} role="alert">
+                <AlertTriangle aria-hidden="true" size={18} />
+                <div className={styles.warningBody}>
+                  <h4>{vi.staff.bookings.unknown.title}</h4>
+                  <p>{vi.staff.bookings.unknown.description}</p>
+                  {draftState.reconcileError && (
+                    <p className={styles.errorInline}>
+                      {getStaffErrorMessage(
+                        draftState.reconcileError,
+                        cooldownSeconds,
+                      )}
+                    </p>
+                  )}
+                  <div className={styles.inlineActions}>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={busy || locked || cooldownSeconds > 0}
+                      onClick={onReconcileUnknown}
+                    >
+                      <RefreshCw aria-hidden="true" size={15} />
+                      {draftState.phase === "reconciling"
+                        ? vi.staff.bookings.unknown.reconciling
+                        : vi.staff.bookings.unknown.reconcileButton}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+        {booking && detailState.status !== "not-found" && (
+          <>
+            <h3 className={styles.detailHeading}>
+              {vi.staff.bookings.details.informationTitle}
+            </h3>
+            <dl className={styles.facts}>
+              <div>
+                <dt>{vi.staff.bookings.details.statusLabel}</dt>
+                <dd>
+                  <StaffStatusBadge status={booking.status} />
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.customerLabel}</dt>
+                <dd>
+                  <strong>{booking.customer.fullName}</strong>{" "}
+                  <span className={styles.mutedInline}>
+                    (#{booking.customer.id})
+                  </span>
+                  <small>{vi.staff.bookings.details.piiNote}</small>
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.petLabel}</dt>
+                <dd>
+                  <strong>{booking.pet.name}</strong> ({booking.pet.petType.name}
+                  {booking.pet.breed ? ` · ${booking.pet.breed}` : ""})
+                  {(booking.pet.birthDate || booking.pet.weight) && (
+                    <div className={styles.petMeta}>
+                      {booking.pet.birthDate && (
+                        <span>
+                          {formatMessage(
+                            vi.staff.bookings.details.petBirthDate,
+                            {
+                              date: formatCalendarDate(booking.pet.birthDate),
+                            },
+                          )}
+                        </span>
+                      )}
+                      {booking.pet.weight && (
+                        <span>
+                          {formatMessage(vi.staff.bookings.details.petWeight, {
+                            weight: booking.pet.weight,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <small>
+                    {vi.staff.bookings.details.petHealthLabel}:{" "}
+                    {booking.pet.healthNote ??
+                      vi.staff.bookings.details.noHealthNote}
+                  </small>
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.serviceLabel}</dt>
+                <dd>{booking.service.name}</dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.slotTimeLabel}</dt>
+                <dd>
+                  {slotRangeText}
+                  <small>{vi.staff.bookings.logs.timezoneLabel}</small>
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.durationLabel}</dt>
+                <dd>
+                  {formatMessage(vi.staff.bookings.details.durationMinutes, {
+                    count: booking.service.durationMinutes,
+                  })}
+                  <small>{vi.staff.bookings.details.durationCurrentHint}</small>
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.priceLabel}</dt>
+                <dd>
+                  <strong>{formatVndAmount(booking.bookedPrice)}</strong>
+                  <small>{vi.staff.bookings.details.bookedPriceHint}</small>
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.notesLabel}</dt>
+                <dd className={styles.notes}>
+                  {booking.customerNote || vi.staff.bookings.details.noNotes}
+                </dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.createdAtLabel}</dt>
+                <dd>{formatBookingTimestamp(booking.createdAt)}</dd>
+              </div>
+
+              <div>
+                <dt>{vi.staff.bookings.details.updatedAtLabel}</dt>
+                <dd>{formatBookingTimestamp(booking.updatedAt)}</dd>
+              </div>
+            </dl>
+
+            {isDetailReady && activeAction ? (
+              <form
+                onSubmit={handleSubmit}
+                className={styles.confirmation}
+                aria-busy={busy}
+              >
+                <h3 ref={confirmationRef} tabIndex={-1}>
+                  {formatMessage(vi.staff.bookings.confirmation.heading, {
+                    action: STAFF_ACTION_LABELS[activeAction],
+                  })}
+                </h3>
+                <p className={styles.transitionSummary}>
+                  {formatMessage(vi.staff.bookings.confirmation.transition, {
+                    from: STAFF_STATUS_LABELS[booking.status],
+                    to: STAFF_STATUS_LABELS[
+                      STAFF_ACTION_TARGET_STATUS[activeAction]
+                    ],
+                  })}
+                </p>
+
+                {activeAction === "confirm" && (
+                  <p className={styles.actionHint}>
+                    {vi.staff.bookings.confirmation.confirmHint}
+                  </p>
+                )}
+                {activeAction === "complete" && (
+                  <p className={styles.actionHint}>
+                    {vi.staff.bookings.confirmation.completeHint}
+                  </p>
+                )}
+
+                {timeNoticeMessage && (
+                  <div className={styles.warning} role="note">
+                    <AlertTriangle aria-hidden="true" size={16} />
+                    <span>{timeNoticeMessage}</span>
+                  </div>
+                )}
+
+                {(activeAction === "reject" || activeAction === "no-show") && (
+                  <label className={styles.field}>
+                    <span>
+                      {activeAction === "reject"
+                        ? vi.staff.bookings.confirmation.rejectReasonLabel
+                        : vi.staff.bookings.confirmation.noShowReasonLabel}
+                    </span>
+                    <textarea
+                      value={reasonValue}
+                      disabled={busy || isUnknown || locked}
+                      rows={3}
+                      placeholder={
+                        activeAction === "reject"
+                          ? vi.staff.bookings.confirmation
+                              .rejectReasonPlaceholder
+                          : vi.staff.bookings.confirmation
+                              .noShowReasonPlaceholder
+                      }
+                      onCompositionStart={() => {
+                        composingRef.current = true;
+                      }}
+                      onCompositionEnd={(event) => {
+                        composingRef.current = false;
+                        const next = event.currentTarget.value;
+                        setLocalReason({ synced: next, draft: next });
+                        onReasonChange(next);
+                      }}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        const native = event.nativeEvent as Event & {
+                          isComposing?: boolean;
+                        };
+                        const composing =
+                          composingRef.current || Boolean(native.isComposing);
+                        if (composing) {
+                          setLocalReason({
+                            synced: draftState.reason,
+                            draft: next,
+                          });
+                          return;
+                        }
+                        setLocalReason({ synced: next, draft: next });
+                        onReasonChange(next);
+                      }}
+                    />
+                  </label>
+                )}
+
+                {isUnknown ? (
+                  <div className={styles.warning} role="alert">
+                    <AlertTriangle aria-hidden="true" size={18} />
+                    <div className={styles.warningBody}>
+                      <h4>{vi.staff.bookings.unknown.title}</h4>
+                      <p>{vi.staff.bookings.unknown.description}</p>
+                      {draftState.reconcileError && (
+                        <p className={styles.errorInline}>
+                          {getStaffErrorMessage(
+                            draftState.reconcileError,
+                            cooldownSeconds,
+                          )}
+                        </p>
+                      )}
+                      <div className={styles.inlineActions}>
+                        <button
+                          type="button"
+                          className={styles.primaryButton}
+                          disabled={busy || locked || cooldownSeconds > 0}
+                          onClick={onReconcileUnknown}
+                        >
+                          <RefreshCw aria-hidden="true" size={15} />
+                          {draftState.phase === "reconciling"
+                            ? vi.staff.bookings.unknown.reconciling
+                            : vi.staff.bookings.unknown.reconcileButton}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {draftState.error && (
+                      <p role="alert" className={styles.operationError}>
+                        {getStaffErrorMessage(
+                          draftState.error,
+                          cooldownSeconds,
+                        )}
+                      </p>
+                    )}
+                    <div className={styles.formButtons}>
+                      <button
+                        type="submit"
+                        className={styles.primaryButton}
+                        disabled={busy || locked || cooldownSeconds > 0}
+                      >
+                        {draftState.phase === "submitting"
+                          ? vi.staff.bookings.confirmation.pending
+                          : vi.staff.bookings.confirmation.submit}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        disabled={busy}
+                        onClick={onCancelAction}
+                      >
+                        {vi.staff.bookings.confirmation.back}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </form>
+            ) : isDetailReady ? (
+              <div className={styles.actionBlock}>
+                {actions.length > 0 ? (
+                  <>
+                    <p className={styles.permissionNote}>
+                      {vi.staff.bookings.details.actionRules}
+                    </p>
+                    <div className={styles.actions}>
+                      {actions.map((option) => (
+                        <button
+                          key={option.action}
+                          type="button"
+                          className={
+                            option.action === "reject" ||
+                            option.action === "no-show"
+                              ? styles.secondaryButton
+                              : styles.primaryButton
+                          }
+                          disabled={busy || locked || cooldownSeconds > 0}
+                          onClick={() => handleBeginAction(option.action)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className={styles.permissionNote}>
+                    {vi.staff.bookings.details.terminalNotice}
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            {isDetailReady && detailState.data && (
+              <details className={styles.log} open>
+                <summary>
+                  {formatMessage(vi.staff.bookings.logs.title, {
+                    count: detailState.data.statusLogs.length,
+                  })}
+                </summary>
+                {detailState.data.statusLogs.length > 0 ? (
+                  <ol>
+                    {detailState.data.statusLogs.map((entry) => (
+                      <li key={entry.id}>
+                        <p className={styles.logStatus}>
+                          {entry.oldStatus === null
+                            ? formatMessage(
+                                vi.staff.bookings.logs.initialStatus,
+                                {
+                                  status: STAFF_STATUS_LABELS[entry.newStatus],
+                                },
+                              )
+                            : formatMessage(
+                                vi.staff.bookings.logs.transitionStatus,
+                                {
+                                  from: STAFF_STATUS_LABELS[entry.oldStatus],
+                                  to: STAFF_STATUS_LABELS[entry.newStatus],
+                                },
+                              )}
+                        </p>
+                        <p className={styles.logTime}>
+                          <time dateTime={entry.createdAt}>
+                            {formatBookingTimestamp(entry.createdAt)}
+                          </time>{" "}
+                          · {vi.staff.bookings.logs.timezoneLabel}
+                        </p>
+                        <p className={styles.logReason}>
+                          {formatMessage(vi.staff.bookings.logs.reason, {
+                            reason:
+                              entry.reason || vi.staff.bookings.logs.noReason,
+                          })}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className={styles.actionHint}>
+                    {vi.staff.bookings.logs.empty}
+                  </p>
+                )}
+              </details>
+            )}
+
+            <p className={styles.actionHint}>
+              {vi.staff.bookings.details.ownerPaymentNotice}
+            </p>
+          </>
+        )}
+      </div>
+    </StaffDialog>
+  );
 }
