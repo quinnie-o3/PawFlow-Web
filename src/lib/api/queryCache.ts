@@ -28,10 +28,50 @@ export const queryKeys = {
     dashboard: (from: string, to: string) =>
       ["v1", "provider", "dashboard", from, to] as const,
   },
+  staff: {
+    all: () => ["v1", "staff"] as const,
+    bookings: () => ["v1", "staff", "bookings"] as const,
+    bookingDetail: (id: string) =>
+      ["v1", "staff", "bookings", "detail", id] as const,
+  },
+  admin: {
+    all: () => ["v1", "admin"] as const,
+    statistics: () => ["v1", "admin", "statistics"] as const,
+    providers: (status?: string | null) =>
+      status
+        ? (["v1", "admin", "providers", "list", status] as const)
+        : (["v1", "admin", "providers"] as const),
+    providerDetail: (id: string) =>
+      ["v1", "admin", "providers", "detail", id] as const,
+    users: (role?: string | null, status?: string | null) =>
+      role || status
+        ? (["v1", "admin", "users", "list", role ?? null, status ?? null] as const)
+        : (["v1", "admin", "users"] as const),
+    userDetail: (id: string) =>
+      ["v1", "admin", "users", "detail", id] as const,
+    serviceCategories: (status?: string | null) =>
+      status
+        ? (["v1", "admin", "service-categories", "list", status] as const)
+        : (["v1", "admin", "service-categories"] as const),
+    serviceCategoryDetail: (id: string) =>
+      ["v1", "admin", "service-categories", "detail", id] as const,
+    petTypes: (status?: string | null) =>
+      status
+        ? (["v1", "admin", "pet-types", "list", status] as const)
+        : (["v1", "admin", "pet-types"] as const),
+    petTypeDetail: (id: string) =>
+      ["v1", "admin", "pet-types", "detail", id] as const,
+    activityLogs: (canonicalQuery?: string) =>
+      canonicalQuery
+        ? (["v1", "admin", "activity-logs", "list", canonicalQuery] as const)
+        : (["v1", "admin", "activity-logs"] as const),
+    activityLogDetail: (id: string) =>
+      ["v1", "admin", "activity-logs", "detail", id] as const,
+  },
   // Pass canonical wire query strings, never draft input or credentials.
   search: (resource: "providers" | "services" | "availability", canonicalQuery: string) => ["v1", "search", resource, canonicalQuery] as const,
 };
-export const queryFreshness = { identity: 0, notifications: 0, availability: 0, bookings: 0, provider: 0, publicSearch: 30_000 } as const;
+export const queryFreshness = { identity: 0, notifications: 0, availability: 0, bookings: 0, provider: 0, staff: 0, admin: 0, publicSearch: 30_000 } as const;
 
 /** Per app/session instance, never a server singleton. No automatic fetch or persistence. */
 export class QueryCache {

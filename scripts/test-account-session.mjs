@@ -15,6 +15,7 @@ const tests = [
   "features/customer-pets/petLogic",
   "features/customer-pets/petImages",
   "features/session/client",
+  "features/session/routeAccess",
   "features/customer-booking/mockWorkspace",
 ];
 const env = {

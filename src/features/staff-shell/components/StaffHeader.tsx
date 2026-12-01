@@ -6,10 +6,18 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Menu } from "lucide-react";
+import { useSession } from "@/features/session/SessionProvider";
 import StaffNavigation from "./StaffNavigation";
 import styles from "../staffShell.module.css";
 
 export default function StaffHeader() {
+  const { status, session } = useSession();
+  const staffName =
+    status === "authenticated" &&
+    session?.user?.role === "PROVIDER_STAFF" &&
+    session.user.fullName.trim()
+      ? session.user.fullName.trim()
+      : vi.staff.shell.defaultName;
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -32,14 +40,14 @@ export default function StaffHeader() {
     </Link>
     <div className={styles.desktopNavigation}><StaffNavigation label="Menu Staff" compact /></div>
     <div className={styles.headerActions}>
-      <span className={styles.identity}>{formatMessage(vi.staff.shell.staffIdentity, { name: "Ngọc Mai" })}</span>
-      <Image src="/staff/ngoc-mai.png" width={44} height={44} alt="" className={styles.avatar} />
+      <span className={styles.identity}>{formatMessage(vi.staff.shell.staffIdentity, { name: staffName })}</span>
+      <Image src="/avatars/ngoc-mai.png" width={44} height={44} alt="" className={styles.avatar} />
       <span className={styles.language} title={vi.staff.shell.header.languageUnavailable}>VI / EN</span>
       <details ref={menu} className={styles.mobileMenu}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
         onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
         <summary aria-label={vi.staff.shell.header.openMenu}><Menu size={22} aria-hidden="true" /></summary>
-        <div className={styles.menuPanel}><p>Ngọc Mai · PawCare Studio</p><StaffNavigation label={vi.staff.shell.header.compactMenu} onNavigate={closeMenu} /></div>
+        <div className={styles.menuPanel}><p>{formatMessage(vi.staff.shell.mobileIdentity, { name: staffName, workspace: vi.staff.shell.workspaceLabel })}</p><StaffNavigation label={vi.staff.shell.header.compactMenu} onNavigate={closeMenu} /></div>
       </details>
     </div>
   </header>;

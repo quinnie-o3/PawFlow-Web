@@ -34,7 +34,7 @@ export default function CustomerHeader() {
       <div className={styles.headerActions}>
         <span title={vi.customer.shell.header.calendarUnavailable} className={styles.calendarAction}><button type="button" disabled aria-label={vi.customer.shell.header.calendarLabel}><CustomerAsset name="calendar" /></button></span>
         <Link href="/account" prefetch={false} aria-label={formatMessage(vi.customer.shell.header.accountLabel, { fullName: profile.fullName })} className={styles.avatarLink}>
-          <Image src="/staff/ngoc-mai.png" alt="" aria-hidden="true" width={54} height={54} className={styles.avatar} />
+          <Image src="/avatars/ngoc-mai.png" alt="" aria-hidden="true" width={54} height={54} className={styles.avatar} />
         </Link>
         <span className={styles.language} title={vi.common.language.unavailable}><button type="button" disabled aria-label={vi.customer.shell.header.languageLabel}>VI / EN</button></span>
         <details ref={menu} className={styles.mobileMenu} onKeyDown={(event) => {

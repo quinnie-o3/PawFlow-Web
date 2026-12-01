@@ -1,63 +1,85 @@
-/** Frontend-only view models. These are not API DTOs or authentication claims. */
-export type StaffBookingStatus = "pendingConfirmation" | "confirmed" | "completed" | "cancelled" | "rejected" | "noShow";
+import type { RoleResourceState } from "../../lib/auth/roleBoundary";
+import type {
+  ProviderApiErrorInfo,
+  ProviderBooking,
+  ProviderBookingDetail,
+  ProviderBookingStatus,
+  ProviderBookingStatusLog,
+} from "../provider-workspace/liveApi";
 
-export type StaffBooking = Readonly<{
-  id: string;
-  providerId: string;
-  customerName: string;
-  petName: string;
-  petSpecies: string;
-  serviceName: string;
-  scheduledAt: string;
-  durationMinutesSnapshot: number | null;
-  priceSnapshot?: number | null;
-  contactPhone?: string | null;
-  petBreed?: string | null;
-  petAge?: string | null;
-  petWeightKg?: number | null;
-  petAllergies?: string | null;
-  status: StaffBookingStatus;
-  notes: string;
+export type StaffBooking = ProviderBooking;
+export type StaffBookingDetail = ProviderBookingDetail;
+export type StaffBookingStatus = ProviderBookingStatus;
+export type StaffBookingStatusLog = ProviderBookingStatusLog;
+
+export type StaffBookingAction = "confirm" | "reject" | "complete" | "no-show";
+
+export type StaffBookingFilters = Readonly<{
+  query: string;
+  status: StaffBookingStatus | "all";
+  fromDate: string;
+  toDate: string;
 }>;
 
-export type StaffViewContext = Readonly<{
-  role: "providerStaff" | "providerOwner" | "customer" | "admin";
-  providerId: string | null;
-  membershipStatus: "active" | "inactive";
+export type StaffBookingActionOption = Readonly<{
+  action: StaffBookingAction;
+  targetStatus: StaffBookingStatus;
+  label: string;
+  hasReasonField: boolean;
 }>;
 
-export type StaffBookingFilters = { query: string; status: StaffBookingStatus | "all" };
-export type StaffMockScenario = "normal" | "empty" | "error";
-export type StaffBookingTarget = "confirmed" | "rejected" | "completed" | "noShow";
-export type StaffBookingCommand = Readonly<{
-  bookingId: string;
-  expectedStatus: StaffBookingStatus;
-  targetStatus: StaffBookingTarget;
-  reason: string;
-  confirmedActualOutcome: boolean;
-}>;
-export type StaffActionResult = {
-  bookingId: string;
-  outcome: "success" | "error";
+export type StaffBookingTimeNoticeKind =
+  | "no-show-before-start"
+  | "complete-before-start"
+  | "complete-before-end"
+  | null;
+
+export type StaffBookingFeedbackTone = "success" | "warning" | "error";
+
+export type StaffBookingFeedback = Readonly<{
+  bookingId: string | null;
+  tone: StaffBookingFeedbackTone;
   message: string;
-};
-export type StaffAuditEntry = StaffActionResult & {
-  id: number;
-  previousStatus: StaffBookingStatus | null;
-  nextStatus: StaffBookingStatus | null;
-  requestedStatus: StaffBookingTarget;
-  actor: string;
-  occurredAt: string | null;
+}>;
+
+export type StaffPendingMutationMetadata = Readonly<{
+  bookingId: string;
+  action: StaffBookingAction;
   reason: string;
-  confirmedActualOutcome: boolean;
-};
-export type StaffSessionState = {
-  phase: "loading" | "error" | "ready";
-  scenario: StaffMockScenario;
-  bookings: readonly StaffBooking[];
-  logs: readonly StaffAuditEntry[];
-  now: number;
-  simulateFailure: boolean;
-  result: StaffActionResult | null;
-  pendingCommand: StaffBookingCommand | null;
-};
+  openedAtMs: number;
+}>;
+
+export type StaffBookingDraftPhase =
+  | "idle"
+  | "confirming"
+  | "submitting"
+  | "unknown"
+  | "reconciling";
+
+export type StaffBookingDraftState = Readonly<{
+  identity: string | null;
+  bookingId: string | null;
+  action: StaffBookingAction | null;
+  reason: string;
+  openedAtMs: number | null;
+  phase: StaffBookingDraftPhase;
+  error: ProviderApiErrorInfo | null;
+  reconcileError: ProviderApiErrorInfo | null;
+}>;
+
+export type StaffBookingListState = RoleResourceState<
+  readonly StaffBooking[],
+  ProviderApiErrorInfo
+>;
+
+export type StaffBookingDetailState = RoleResourceState<
+  StaffBookingDetail,
+  ProviderApiErrorInfo
+>;
+
+export type StaffBookingReconcileOutcome =
+  | "applied"
+  | "not-applied"
+  | "changed-elsewhere";
+
+export type StaffForbiddenRoleState = "none" | "syncing" | "stuck";

@@ -88,6 +88,363 @@ function isProviderPath(path: string): boolean {
   return booking !== null && validBigIntId(booking[1]);
 }
 
+const ADMIN_PROVIDER_STATUSES = new Set([
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "SUSPENDED",
+]);
+const ADMIN_USER_ROLES = new Set([
+  "CUSTOMER",
+  "PROVIDER_OWNER",
+  "PROVIDER_STAFF",
+  "ADMIN",
+]);
+const ADMIN_USER_STATUSES = new Set(["ACTIVE", "INACTIVE", "SUSPENDED"]);
+const ADMIN_MASTER_DATA_STATUSES = new Set(["ACTIVE", "INACTIVE"]);
+const ADMIN_ACTIVITY_TARGET_TYPES = new Set([
+  "PROVIDER",
+  "REVIEW",
+  "COMPLAINT",
+  "SERVICE_CATEGORY",
+  "PET_TYPE",
+  "USER",
+]);
+const ADMIN_ACTIVITY_METADATA_KEYS: Readonly<Record<string, readonly string[]>> =
+  {
+    PROVIDER_APPROVED: ["fromStatus", "toStatus", "requestId"],
+    PROVIDER_REJECTED: ["fromStatus", "toStatus", "requestId"],
+    PROVIDER_SUSPENDED: ["fromStatus", "toStatus", "requestId"],
+    PROVIDER_REACTIVATED: ["fromStatus", "toStatus", "requestId"],
+    REVIEW_HIDDEN: [
+      "fromVisible",
+      "toVisible",
+      "ratingCount",
+      "ratingAvg",
+      "requestId",
+    ],
+    REVIEW_RESTORED: [
+      "fromVisible",
+      "toVisible",
+      "ratingCount",
+      "ratingAvg",
+      "requestId",
+    ],
+    COMPLAINT_MARKED_IN_REVIEW: [
+      "fromStatus",
+      "toStatus",
+      "adminNoteChanged",
+      "requestId",
+    ],
+    COMPLAINT_RESOLVED: [
+      "fromStatus",
+      "toStatus",
+      "adminNoteChanged",
+      "requestId",
+    ],
+    COMPLAINT_REJECTED: [
+      "fromStatus",
+      "toStatus",
+      "adminNoteChanged",
+      "requestId",
+    ],
+    SERVICE_CATEGORY_CREATED: ["initialStatus", "requestId"],
+    SERVICE_CATEGORY_UPDATED: ["changedFields", "requestId"],
+    SERVICE_CATEGORY_ACTIVATED: ["fromStatus", "toStatus", "requestId"],
+    SERVICE_CATEGORY_DEACTIVATED: ["fromStatus", "toStatus", "requestId"],
+    PET_TYPE_CREATED: ["initialStatus", "requestId"],
+    PET_TYPE_UPDATED: ["changedFields", "requestId"],
+    PET_TYPE_ACTIVATED: ["fromStatus", "toStatus", "requestId"],
+    PET_TYPE_DEACTIVATED: ["fromStatus", "toStatus", "requestId"],
+    USER_SUSPENDED: ["fromStatus", "toStatus", "targetRole", "requestId"],
+    USER_REACTIVATED: ["fromStatus", "toStatus", "targetRole", "requestId"],
+  };
+const ADMIN_CALENDAR_DATE_TIME_PATTERN =
+  /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|([+-])(\d{2}):(\d{2}))?)?$/;
+const ADMIN_MAX_UTC_OFFSET_MINUTES = 14 * 60;
+
+/**
+ * Mirrors PawFlow-API/src/common/utils/calendar-date.util.ts (isCalendarDateTimeString)
+ * and AdminActivityLogService.getActivityLogs (new Date(from) > new Date(to)):
+ * - `YYYY-MM-DD` is interpreted by `Date` as UTC midnight (`00:00:00Z`).
+ * - `YYYY-MM-DDTHH:mm[:ss[.fraction]]` with `Z` or `±HH:MM` resolves to its exact UTC instant.
+ * - `YYYY-MM-DDTHH:mm[:ss[.fraction]]` without offset resolves in server local time, matching `Date`.
+ */
+function parseAdminCalendarDateTimeMs(value: string): number | null {
+  const match = ADMIN_CALENDAR_DATE_TIME_PATTERN.exec(value);
+  if (!match || !isValidCalendarDate(match[1])) return null;
+  const [, , hour, minute, second, zone, , offsetHour, offsetMinute] = match;
+  if (hour !== undefined) {
+    if (Number(hour) > 23 || Number(minute) > 59) return null;
+    if (second !== undefined && Number(second) > 59) return null;
+  }
+  if (zone !== undefined && zone !== "Z") {
+    const offsetMinutes = Number(offsetHour) * 60 + Number(offsetMinute);
+    if (
+      Number(offsetMinute) > 59 ||
+      offsetMinutes > ADMIN_MAX_UTC_OFFSET_MINUTES
+    ) {
+      return null;
+    }
+  }
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function isAdminBodylessPatch(path: string, method: string): boolean {
+  if (method !== "PATCH") return false;
+  const providerAction =
+    /^admin\/providers\/([1-9]\d{0,18})\/(?:approve|reject|suspend|reactivate)$/.exec(
+      path,
+    );
+  if (providerAction) return validBigIntId(providerAction[1]);
+  const userAction =
+    /^admin\/users\/([1-9]\d{0,18})\/(?:suspend|reactivate)$/.exec(path);
+  if (userAction) return validBigIntId(userAction[1]);
+  const categoryAction =
+    /^admin\/service-categories\/([1-9]\d{0,18})\/(?:activate|deactivate)$/.exec(
+      path,
+    );
+  if (categoryAction) return validBigIntId(categoryAction[1]);
+  const petTypeAction =
+    /^admin\/pet-types\/([1-9]\d{0,18})\/(?:activate|deactivate)$/.exec(path);
+  return petTypeAction !== null && validBigIntId(petTypeAction[1]);
+}
+
+function isAdminPath(path: string): boolean {
+  if (
+    path === "admin/statistics" ||
+    path === "admin/providers" ||
+    path === "admin/users" ||
+    path === "admin/service-categories" ||
+    path === "admin/pet-types" ||
+    path === "admin/activity-logs"
+  ) {
+    return true;
+  }
+  const provider =
+    /^admin\/providers\/([1-9]\d{0,18})(?:\/(?:approve|reject|suspend|reactivate))?$/.exec(
+      path,
+    );
+  if (provider) return validBigIntId(provider[1]);
+  const user =
+    /^admin\/users\/([1-9]\d{0,18})(?:\/(?:suspend|reactivate))?$/.exec(path);
+  if (user) return validBigIntId(user[1]);
+  const category =
+    /^admin\/service-categories\/([1-9]\d{0,18})(?:\/(?:activate|deactivate))?$/.exec(
+      path,
+    );
+  if (category) return validBigIntId(category[1]);
+  const petType =
+    /^admin\/pet-types\/([1-9]\d{0,18})(?:\/(?:activate|deactivate))?$/.exec(
+      path,
+    );
+  if (petType) return validBigIntId(petType[1]);
+  const activityLog = /^admin\/activity-logs\/([1-9]\d{0,18})$/.exec(path);
+  return activityLog !== null && validBigIntId(activityLog[1]);
+}
+
+function assertNoQueryParams(request: Request): void {
+  const params = new URL(request.url).searchParams;
+  if (!params.keys().next().done) {
+    throw new ApiError("http", 400, "INVALID_QUERY");
+  }
+}
+
+function readSingleAllowedQueryParams(
+  request: Request,
+  allowedKeys: ReadonlySet<string>,
+): Map<string, string> {
+  const params = new URL(request.url).searchParams;
+  const seen = new Set<string>();
+  const result = new Map<string, string>();
+  for (const key of params.keys()) {
+    if (!allowedKeys.has(key)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const values = params.getAll(key);
+    if (values.length > 1) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    result.set(key, values[0]);
+  }
+  return result;
+}
+
+function parseAdminStatusQuery(
+  request: Request,
+  allowedStatuses: ReadonlySet<string>,
+): string {
+  const values = readSingleAllowedQueryParams(request, new Set(["status"]));
+  const status = values.get("status");
+  if (status === undefined) return "";
+  if (!allowedStatuses.has(status)) {
+    throw new ApiError("http", 400, "INVALID_QUERY");
+  }
+  const out = new URLSearchParams();
+  out.set("status", status);
+  return `?${out.toString()}`;
+}
+
+function parseAdminUsersQuery(request: Request): string {
+  const values = readSingleAllowedQueryParams(
+    request,
+    new Set(["role", "status"]),
+  );
+  const out = new URLSearchParams();
+  const role = values.get("role");
+  if (role !== undefined) {
+    if (!ADMIN_USER_ROLES.has(role)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("role", role);
+  }
+  const status = values.get("status");
+  if (status !== undefined) {
+    if (!ADMIN_USER_STATUSES.has(status)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("status", status);
+  }
+  const query = out.toString();
+  return query ? `?${query}` : "";
+}
+
+function parseAdminActivityLogsQuery(request: Request): string {
+  const values = readSingleAllowedQueryParams(
+    request,
+    new Set([
+      "action",
+      "targetType",
+      "targetId",
+      "adminUserId",
+      "from",
+      "to",
+      "limit",
+      "offset",
+    ]),
+  );
+  const out = new URLSearchParams();
+
+  const action = values.get("action");
+  if (action !== undefined) {
+    if (!Object.hasOwn(ADMIN_ACTIVITY_METADATA_KEYS, action)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("action", action);
+  }
+
+  const targetType = values.get("targetType");
+  if (targetType !== undefined) {
+    if (!ADMIN_ACTIVITY_TARGET_TYPES.has(targetType)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("targetType", targetType);
+  }
+
+  const targetId = values.get("targetId");
+  if (targetId !== undefined) {
+    if (!validBigIntId(targetId)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("targetId", targetId);
+  }
+
+  const adminUserId = values.get("adminUserId");
+  if (adminUserId !== undefined) {
+    if (!validBigIntId(adminUserId)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("adminUserId", adminUserId);
+  }
+
+  const from = values.get("from");
+  let fromMs: number | null = null;
+  if (from !== undefined) {
+    fromMs = parseAdminCalendarDateTimeMs(from);
+    if (fromMs === null) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("from", from);
+  }
+
+  const to = values.get("to");
+  let toMs: number | null = null;
+  if (to !== undefined) {
+    toMs = parseAdminCalendarDateTimeMs(to);
+    if (toMs === null) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("to", to);
+  }
+
+  if (fromMs !== null && toMs !== null && fromMs > toMs) {
+    throw new ApiError("http", 400, "INVALID_DATE_RANGE");
+  }
+
+  const limit = values.get("limit");
+  if (limit !== undefined) {
+    if (!/^\d+$/.test(limit)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    const parsedLimit = Number(limit);
+    if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("limit", String(parsedLimit));
+  }
+
+  const offset = values.get("offset");
+  if (offset !== undefined) {
+    if (!/^\d+$/.test(offset)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    const parsedOffset = Number(offset);
+    if (!Number.isSafeInteger(parsedOffset) || parsedOffset < 0) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("offset", String(parsedOffset));
+  }
+
+  const query = out.toString();
+  return query ? `?${query}` : "";
+}
+
+function validateAdminMasterDataBody(
+  kind: "service-category" | "pet-type",
+  mode: "create" | "update",
+  body: Record<string, unknown>,
+): void {
+  const maxNameLength = kind === "service-category" ? 150 : 100;
+  const hasName = Object.hasOwn(body, "name") && body.name !== undefined;
+
+  if (mode === "create" && !hasName) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  if (hasName) {
+    // Matches UpdateAdmin*Dto (@ValidateIf(v !== undefined)): explicit null or non-string -> 400.
+    if (typeof body.name !== "string") {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+    const trimmed = body.name.trim();
+    const length = Array.from(trimmed).length;
+    if (length < 1 || length > maxNameLength) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+  }
+  if (
+    kind === "service-category" &&
+    Object.hasOwn(body, "description") &&
+    body.description !== undefined &&
+    body.description !== null &&
+    typeof body.description !== "string"
+  ) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+}
+
 // Exact public PawFlow-API booking exception messages mapped to stable machine
 // codes so BFF error responses stay sanitized without losing conflict semantics.
 const BOOKING_ERROR_CODES: Readonly<
@@ -261,6 +618,79 @@ function providerErrorCode(path: string, error: ApiError): string | null {
   return null;
 }
 
+// Exact public PawFlow-API admin exception messages mapped to stable machine
+// codes; raw upstream English errors and 5xx details never leak to the browser.
+const ADMIN_ERROR_CODES: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  "400": {
+    "from must be before or equal to to": "INVALID_DATE_RANGE",
+    "id must be a valid positive integer ID": "INVALID_INPUT",
+  },
+  "403": {
+    "You do not have permission to access this resource": "FORBIDDEN_ROLE",
+    "Authenticated user is required": "FORBIDDEN_ROLE",
+    "Forbidden resource": "FORBIDDEN_ROLE",
+  },
+  "404": {
+    "Provider not found": "PROVIDER_NOT_FOUND",
+    "User not found": "USER_NOT_FOUND",
+    "Service category not found": "SERVICE_CATEGORY_NOT_FOUND",
+    "Pet type not found": "PET_TYPE_NOT_FOUND",
+    "Admin activity log not found": "ACTIVITY_LOG_NOT_FOUND",
+  },
+  "409": {
+    "Provider must be PENDING to approve": "PROVIDER_NOT_PENDING",
+    "Provider must be PENDING to reject": "PROVIDER_NOT_PENDING",
+    "Provider must be APPROVED to suspend": "PROVIDER_NOT_APPROVED",
+    "Provider must be SUSPENDED to reactivate": "PROVIDER_NOT_SUSPENDED",
+    "Administrators cannot suspend their own account":
+      "ADMIN_SELF_SUSPEND_FORBIDDEN",
+    "Administrator accounts cannot be suspended":
+      "ADMIN_TARGET_SUSPEND_FORBIDDEN",
+    "User must be ACTIVE to suspend": "USER_NOT_ACTIVE",
+    "User must be SUSPENDED to reactivate": "USER_NOT_SUSPENDED",
+    "Service category name already exists": "SERVICE_CATEGORY_NAME_DUPLICATE",
+    "Service category must be INACTIVE for this action":
+      "SERVICE_CATEGORY_NOT_INACTIVE",
+    "Service category must be ACTIVE for this action":
+      "SERVICE_CATEGORY_NOT_ACTIVE",
+    "Pet type name already exists": "PET_TYPE_NAME_DUPLICATE",
+    "Pet type must be INACTIVE for this action": "PET_TYPE_NOT_INACTIVE",
+    "Pet type must be ACTIVE for this action": "PET_TYPE_NOT_ACTIVE",
+  },
+};
+
+function adminErrorCode(path: string, error: ApiError): string | null {
+  if (!isAdminPath(path)) return null;
+  if (error.kind === "invalid-response") return "INVALID_RESPONSE";
+  if (error.kind === "network") return "NETWORK_ERROR";
+  if (error.kind === "config") return "CONFIG_ERROR";
+  if (error.kind !== "http" || error.status === null) return null;
+  if (error.status >= 500) return "SERVER_ERROR";
+  if (error.status === 401) return "SESSION_ENDED";
+  if (error.status === 429) return "RATE_LIMITED";
+  const statusKey = String(error.status);
+  if (error.serverMessage) {
+    const exactByStatus = ADMIN_ERROR_CODES[statusKey];
+    if (exactByStatus && Object.hasOwn(exactByStatus, error.serverMessage)) {
+      return exactByStatus[error.serverMessage];
+    }
+  }
+  if (
+    error.status === 400 ||
+    error.status === 413 ||
+    error.status === 415 ||
+    error.status === 422
+  ) {
+    return "INVALID_REQUEST";
+  }
+  if (error.status === 403) return "FORBIDDEN_ROLE";
+  if (error.status === 404) return "RESOURCE_NOT_FOUND";
+  if (error.status === 409) return "CONFLICT";
+  return null;
+}
+
 const DSS_ALERT_CONTEXT_KEYS: Readonly<Record<string, readonly string[]>> = {
   PEAK_HOUR_DEMAND: [
     "date",
@@ -335,20 +765,12 @@ export function trustedOrigin(request: Request) {
     (!fetchSite || fetchSite === "same-origin" || fetchSite === "none")
   );
 }
-export async function readBody(
-  request: Request,
-): Promise<Record<string, unknown>> {
-  if (
-    !/^application\/json(?:\s*;|$)/i.test(
-      request.headers.get("content-type") ?? "",
-    )
-  )
-    throw new ApiError("http", 415);
+async function readTextBounded(request: Request): Promise<string> {
   if (Number(request.headers.get("content-length") ?? 0) > 16384)
     throw new ApiError("http", 413);
   const reader = request.body?.getReader();
-  let size = 0,
-    text = "";
+  let size = 0;
+  let text = "";
   const decoder = new TextDecoder();
   if (reader) {
     while (true) {
@@ -363,18 +785,62 @@ export async function readBody(
     }
     text += decoder.decode();
   }
+  return text;
+}
+export async function readBody(
+  request: Request,
+  invalidJsonCode?: string,
+): Promise<Record<string, unknown>> {
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(
+      request.headers.get("content-type") ?? "",
+    )
+  )
+    throw new ApiError("http", 415);
+  const text = await readTextBounded(request);
   try {
     const body = JSON.parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new Error();
     return body;
   } catch {
-    throw new ApiError("http", 400);
+    throw new ApiError("http", 400, invalidJsonCode ?? null);
   }
 }
-function allowedFields(body: Record<string, unknown>, fields: string[]) {
+async function readBodylessAdminPatch(
+  request: Request,
+): Promise<Record<string, unknown>> {
+  const text = await readTextBounded(request);
+  // Accept a truly empty 0-byte body even when Content-Type is omitted.
+  if (text.length === 0) return {};
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(
+      request.headers.get("content-type") ?? "",
+    )
+  ) {
+    throw new ApiError("http", 415);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  if (Object.keys(parsed as Record<string, unknown>).length > 0) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return {};
+}
+function allowedFields(
+  body: Record<string, unknown>,
+  fields: string[],
+  errorCode?: string,
+) {
   if (Object.keys(body).some((key) => !fields.includes(key)))
-    throw new ApiError("http", 400);
+    throw new ApiError("http", 400, errorCode ?? null);
 }
 export function clientHeaders(request: Request): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -705,7 +1171,208 @@ function publicResponse(
     )
   )
     return projectProviderBooking(body, false);
+  const projectAdminStatistics = (value: unknown) => {
+    const source = pick(value, [
+      "providers",
+      "customers",
+      "bookings",
+      "services",
+      "ratings",
+    ]);
+    return {
+      providers: pick(source.providers, ["total"]),
+      customers: pick(source.customers, ["total"]),
+      bookings: pick(source.bookings, ["total"]),
+      services: pick(source.services, ["total"]),
+      ratings: pick(source.ratings, ["total"]),
+    };
+  };
+  const projectAdminProvider = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "businessName",
+      "address",
+      "phone",
+      "description",
+      "approvalStatus",
+      "ratingAvg",
+      "ratingCount",
+      "createdAt",
+      "updatedAt",
+    ]);
+    const source = value as Record<string, unknown>;
+    const owner = pick(source.owner, [
+      "id",
+      "fullName",
+      "email",
+      "phone",
+      "role",
+      "status",
+    ]);
+    return { ...base, owner };
+  };
+  const projectAdminUser = (value: unknown) =>
+    pick(value, [
+      "id",
+      "fullName",
+      "email",
+      "phone",
+      "role",
+      "status",
+      "createdAt",
+      "updatedAt",
+    ]);
+  const projectAdminServiceCategory = (value: unknown) =>
+    pick(value, [
+      "id",
+      "name",
+      "description",
+      "status",
+      "createdAt",
+      "updatedAt",
+    ]);
+  const projectAdminPetType = (value: unknown) =>
+    pick(value, ["id", "name", "status", "createdAt", "updatedAt"]);
+  const projectAdminActivityLog = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "adminUserId",
+      "action",
+      "targetType",
+      "targetId",
+      "createdAt",
+    ]);
+    const source = value as Record<string, unknown>;
+    const action = typeof base.action === "string" ? base.action : "";
+    const targetType =
+      typeof base.targetType === "string" ? base.targetType : "";
+    if (
+      !Object.hasOwn(ADMIN_ACTIVITY_METADATA_KEYS, action) ||
+      !ADMIN_ACTIVITY_TARGET_TYPES.has(targetType)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    let metadata: Record<string, unknown> | null = null;
+    if (source.metadata !== null && source.metadata !== undefined) {
+      if (
+        typeof source.metadata !== "object" ||
+        Array.isArray(source.metadata)
+      ) {
+        throw new ApiError("invalid-response");
+      }
+      const rawMeta = pick(
+        source.metadata,
+        ADMIN_ACTIVITY_METADATA_KEYS[action],
+      );
+      const safeMeta: Record<string, unknown> = {};
+      for (const [key, fieldValue] of Object.entries(rawMeta)) {
+        if (key === "changedFields") {
+          if (
+            !Array.isArray(fieldValue) ||
+            fieldValue.some((entry) => typeof entry !== "string")
+          ) {
+            throw new ApiError("invalid-response");
+          }
+          safeMeta[key] = [...fieldValue];
+        } else if (key === "ratingAvg") {
+          if (
+            fieldValue !== null &&
+            typeof fieldValue !== "string" &&
+            (typeof fieldValue !== "number" || !Number.isFinite(fieldValue))
+          ) {
+            throw new ApiError("invalid-response");
+          }
+          safeMeta[key] = fieldValue;
+        } else if (key === "ratingCount") {
+          if (
+            typeof fieldValue !== "number" ||
+            !Number.isSafeInteger(fieldValue) ||
+            fieldValue < 0
+          ) {
+            throw new ApiError("invalid-response");
+          }
+          safeMeta[key] = fieldValue;
+        } else if (
+          key === "fromVisible" ||
+          key === "toVisible" ||
+          key === "adminNoteChanged"
+        ) {
+          if (typeof fieldValue !== "boolean") {
+            throw new ApiError("invalid-response");
+          }
+          safeMeta[key] = fieldValue;
+        } else {
+          if (typeof fieldValue !== "string") {
+            throw new ApiError("invalid-response");
+          }
+          safeMeta[key] = fieldValue;
+        }
+      }
+      metadata = safeMeta;
+    }
+    return { ...base, metadata };
+  };
+  const projectAdminActivityLogList = (value: unknown) => {
+    const source = pick(value, ["items", "pagination"]);
+    if (!Array.isArray(source.items)) throw new ApiError("invalid-response");
+    const items = source.items.map(projectAdminActivityLog);
+    const pagination = pick(source.pagination, ["limit", "offset", "total"]);
+    return { items, pagination };
+  };
   if (path === "dashboard/provider") return projectProviderDashboard(body);
+  if (path === "admin/statistics") return projectAdminStatistics(body);
+  if (path === "admin/providers") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectAdminProvider);
+  }
+  if (
+    /^admin\/providers\/[1-9]\d{0,18}(?:\/(?:approve|reject|suspend|reactivate))?$/.test(
+      path,
+    )
+  ) {
+    return projectAdminProvider(body);
+  }
+  if (path === "admin/users") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectAdminUser);
+  }
+  if (
+    /^admin\/users\/[1-9]\d{0,18}(?:\/(?:suspend|reactivate))?$/.test(path)
+  ) {
+    return projectAdminUser(body);
+  }
+  if (path === "admin/service-categories") {
+    if (method === "GET") {
+      if (!Array.isArray(body)) throw new ApiError("invalid-response");
+      return body.map(projectAdminServiceCategory);
+    }
+    return projectAdminServiceCategory(body);
+  }
+  if (
+    /^admin\/service-categories\/[1-9]\d{0,18}(?:\/(?:activate|deactivate))?$/.test(
+      path,
+    )
+  ) {
+    return projectAdminServiceCategory(body);
+  }
+  if (path === "admin/pet-types") {
+    if (method === "GET") {
+      if (!Array.isArray(body)) throw new ApiError("invalid-response");
+      return body.map(projectAdminPetType);
+    }
+    return projectAdminPetType(body);
+  }
+  if (
+    /^admin\/pet-types\/[1-9]\d{0,18}(?:\/(?:activate|deactivate))?$/.test(path)
+  ) {
+    return projectAdminPetType(body);
+  }
+  if (path === "admin/activity-logs") {
+    return projectAdminActivityLogList(body);
+  }
+  if (/^admin\/activity-logs\/[1-9]\d{0,18}$/.test(path)) {
+    return projectAdminActivityLog(body);
+  }
   if (body === null) return null;
   if (path === "users/me")
     return pick(body, [
@@ -774,7 +1441,8 @@ const errorResponse = (error: unknown, path = "") => {
         : error instanceof ApiError
           ? (error.code ??
             bookingErrorCode(path, error) ??
-            providerErrorCode(path, error))
+            providerErrorCode(path, error) ??
+            adminErrorCode(path, error))
           : null;
   const retry = error instanceof ApiError ? error.retryAfterSeconds : null;
   return Response.json(
@@ -818,7 +1486,14 @@ export async function handleBff(
         { code: "CSRF_REJECTED" },
         { status: 403, headers: noStore },
       );
-    const body = method !== "GET" ? await readBody(request) : undefined;
+    const adminBodylessPatch = isAdminBodylessPatch(path, method);
+    const adminRoute = isAdminPath(path);
+    const body =
+      method !== "GET"
+        ? adminBodylessPatch
+          ? await readBodylessAdminPatch(request)
+          : await readBody(request, adminRoute ? "INVALID_INPUT" : undefined)
+        : undefined;
     const raw = request.headers
       .get("cookie")
       ?.split(";")
@@ -1158,6 +1833,147 @@ export async function handleBff(
       const { from, to } = parseDashboardRange(request);
       endpoint = `/dashboard/provider?from=${from}&to=${to}`;
     }
+    let adminMasterDataValidation: {
+      kind: "service-category" | "pet-type";
+      mode: "create" | "update";
+    } | null = null;
+    if (path === "admin/statistics" && method === "GET") {
+      assertNoQueryParams(request);
+      endpoint = "/admin/statistics";
+    }
+    if (path === "admin/providers" && method === "GET") {
+      endpoint = `/admin/providers${parseAdminStatusQuery(request, ADMIN_PROVIDER_STATUSES)}`;
+    }
+    const adminProviderDetail = /^admin\/providers\/([1-9]\d{0,18})$/.exec(
+      path,
+    );
+    if (
+      adminProviderDetail &&
+      validBigIntId(adminProviderDetail[1]) &&
+      method === "GET"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/providers/${adminProviderDetail[1]}`;
+    }
+    const adminProviderAction =
+      /^admin\/providers\/([1-9]\d{0,18})\/(approve|reject|suspend|reactivate)$/.exec(
+        path,
+      );
+    if (
+      adminProviderAction &&
+      validBigIntId(adminProviderAction[1]) &&
+      method === "PATCH"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/providers/${adminProviderAction[1]}/${adminProviderAction[2]}`;
+      fields = [];
+    }
+    if (path === "admin/users" && method === "GET") {
+      endpoint = `/admin/users${parseAdminUsersQuery(request)}`;
+    }
+    const adminUserDetail = /^admin\/users\/([1-9]\d{0,18})$/.exec(path);
+    if (
+      adminUserDetail &&
+      validBigIntId(adminUserDetail[1]) &&
+      method === "GET"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/users/${adminUserDetail[1]}`;
+    }
+    const adminUserAction =
+      /^admin\/users\/([1-9]\d{0,18})\/(suspend|reactivate)$/.exec(path);
+    if (
+      adminUserAction &&
+      validBigIntId(adminUserAction[1]) &&
+      method === "PATCH"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/users/${adminUserAction[1]}/${adminUserAction[2]}`;
+      fields = [];
+    }
+    if (path === "admin/service-categories" && method === "GET") {
+      endpoint = `/admin/service-categories${parseAdminStatusQuery(request, ADMIN_MASTER_DATA_STATUSES)}`;
+    }
+    if (path === "admin/service-categories" && method === "POST") {
+      assertNoQueryParams(request);
+      endpoint = "/admin/service-categories";
+      fields = ["name", "description"];
+      adminMasterDataValidation = { kind: "service-category", mode: "create" };
+    }
+    const adminCategoryDetail =
+      /^admin\/service-categories\/([1-9]\d{0,18})$/.exec(path);
+    if (adminCategoryDetail && validBigIntId(adminCategoryDetail[1])) {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = `/admin/service-categories/${adminCategoryDetail[1]}`;
+      } else if (method === "PATCH") {
+        assertNoQueryParams(request);
+        endpoint = `/admin/service-categories/${adminCategoryDetail[1]}`;
+        fields = ["name", "description"];
+        adminMasterDataValidation = {
+          kind: "service-category",
+          mode: "update",
+        };
+      }
+    }
+    const adminCategoryAction =
+      /^admin\/service-categories\/([1-9]\d{0,18})\/(activate|deactivate)$/.exec(
+        path,
+      );
+    if (
+      adminCategoryAction &&
+      validBigIntId(adminCategoryAction[1]) &&
+      method === "PATCH"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/service-categories/${adminCategoryAction[1]}/${adminCategoryAction[2]}`;
+      fields = [];
+    }
+    if (path === "admin/pet-types" && method === "GET") {
+      endpoint = `/admin/pet-types${parseAdminStatusQuery(request, ADMIN_MASTER_DATA_STATUSES)}`;
+    }
+    if (path === "admin/pet-types" && method === "POST") {
+      assertNoQueryParams(request);
+      endpoint = "/admin/pet-types";
+      fields = ["name"];
+      adminMasterDataValidation = { kind: "pet-type", mode: "create" };
+    }
+    const adminPetTypeDetail = /^admin\/pet-types\/([1-9]\d{0,18})$/.exec(path);
+    if (adminPetTypeDetail && validBigIntId(adminPetTypeDetail[1])) {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = `/admin/pet-types/${adminPetTypeDetail[1]}`;
+      } else if (method === "PATCH") {
+        assertNoQueryParams(request);
+        endpoint = `/admin/pet-types/${adminPetTypeDetail[1]}`;
+        fields = ["name"];
+        adminMasterDataValidation = { kind: "pet-type", mode: "update" };
+      }
+    }
+    const adminPetTypeAction =
+      /^admin\/pet-types\/([1-9]\d{0,18})\/(activate|deactivate)$/.exec(path);
+    if (
+      adminPetTypeAction &&
+      validBigIntId(adminPetTypeAction[1]) &&
+      method === "PATCH"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/pet-types/${adminPetTypeAction[1]}/${adminPetTypeAction[2]}`;
+      fields = [];
+    }
+    if (path === "admin/activity-logs" && method === "GET") {
+      endpoint = `/admin/activity-logs${parseAdminActivityLogsQuery(request)}`;
+    }
+    const adminActivityLogDetail =
+      /^admin\/activity-logs\/([1-9]\d{0,18})$/.exec(path);
+    if (
+      adminActivityLogDetail &&
+      validBigIntId(adminActivityLogDetail[1]) &&
+      method === "GET"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/activity-logs/${adminActivityLogDetail[1]}`;
+    }
     if (path === "auth/sessions" && method === "GET") endpoint = "/" + path;
     if (
       /^auth\/sessions\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
@@ -1181,12 +1997,19 @@ export async function handleBff(
           : [];
     }
     if (!endpoint) return reply({ message: "Not found" }, 404);
-    if (body) allowedFields(body, fields);
+    if (body) allowedFields(body, fields, adminRoute ? "INVALID_INPUT" : undefined);
+    if (body && adminMasterDataValidation) {
+      validateAdminMasterDataBody(
+        adminMasterDataValidation.kind,
+        adminMasterDataValidation.mode,
+        body,
+      );
+    }
     try {
       const result = await backend(
         endpoint,
         method,
-        isProviderDelete ? undefined : body,
+        isProviderDelete || adminBodylessPatch ? undefined : body,
         token,
         extraHeaders,
       );

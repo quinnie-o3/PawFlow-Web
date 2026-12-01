@@ -228,3 +228,61 @@ test("transient revalidation keeps the draft epoch hidden until verification; 40
     clearClient();
   }
 });
+
+test("manualLogout flag is set on explicit logout and cleared by 401, acceptSession, or consumeManualLogout", async () => {
+  const { logout, isManualLogout, consumeManualLogout } = await import(
+    "./client"
+  );
+  const oldFetch = globalThis.fetch;
+  const oldWindow = globalThis.window;
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: { origin: "https://app.example" },
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {},
+      },
+      sessionStorage: { removeItem: () => {} },
+    },
+  });
+  try {
+    acceptSession(view("21"));
+    assert.equal(isManualLogout(), false);
+
+    // Explicit logout sets manualLogout=true
+    globalThis.fetch = async () => Response.json({ revoked: true });
+    await logout();
+    assert.equal(snapshot().status, "anonymous");
+    assert.equal(isManualLogout(), true);
+
+    // Consuming clears the flag immediately
+    consumeManualLogout();
+    assert.equal(isManualLogout(), false);
+
+    // Explicit clearClient({ manualLogout: true }) sets flag, while bare clearClient() resets it to false
+    clearClient("anonymous", { manualLogout: true });
+    assert.equal(isManualLogout(), true);
+    clearClient();
+    assert.equal(isManualLogout(), false);
+
+    // Mid-session 401 clears client with manualLogout=false (never treated as explicit logout)
+    clearClient("anonymous", { manualLogout: true });
+    assert.equal(isManualLogout(), true);
+    acceptSession(view("22"));
+    assert.equal(isManualLogout(), false);
+    globalThis.fetch = async () =>
+      Response.json({ code: "SESSION_ENDED" }, { status: 401 });
+    await assert.rejects(bffRequest("/users/me"));
+    assert.equal(snapshot().status, "anonymous");
+    assert.equal(isManualLogout(), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: oldWindow,
+    });
+    clearClient();
+  }
+});

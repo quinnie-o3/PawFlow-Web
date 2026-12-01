@@ -1,7 +1,15 @@
 "use client";
-import { Activity, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
+import {
+  Activity,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
+import { vi } from "../../lib/locale";
 import {
   subscribe,
   snapshot,
@@ -11,20 +19,181 @@ import {
   retrySession,
   clearClient,
   hasPendingLogout,
+  isManualLogout,
+  consumeManualLogout,
 } from "./client";
-import { roleHome } from "./model";
+import {
+  buildLoginRedirectUrl,
+  evaluateSessionGuard,
+  type SessionGuardDecision,
+} from "./routeAccess";
+
+export type PendingLoginRedirect = Readonly<{ path: string; target: string }>;
+
+export type SessionRedirectEffectResult =
+  | Readonly<{
+      action: "replace";
+      target: string;
+      shouldConsumeManualLogout: boolean;
+      nextPending: PendingLoginRedirect;
+    }>
+  | Readonly<{
+      action: "noop";
+      shouldConsumeManualLogout: boolean;
+      nextPending: PendingLoginRedirect | null;
+    }>;
+
+/** Pure helper driving SessionProvider's redirect effect without duplicate replace calls. */
+export function computeSessionRedirectEffect(params: {
+  decision: SessionGuardDecision;
+  path: string;
+  search: string;
+  pendingRedirect: PendingLoginRedirect | null;
+  manualLogoutActive: boolean;
+}): SessionRedirectEffectResult {
+  const { decision, path, search, pendingRedirect, manualLogoutActive } =
+    params;
+  if (decision.mode !== "redirect-login") {
+    return {
+      action: "noop",
+      shouldConsumeManualLogout:
+        decision.mode === "allow" && manualLogoutActive,
+      nextPending: null,
+    };
+  }
+
+  const target = buildLoginRedirectUrl(path, search, {
+    omitNext: decision.omitNext,
+  });
+  if (
+    pendingRedirect &&
+    pendingRedirect.path === path &&
+    (pendingRedirect.target === target || pendingRedirect.target === "/login")
+  ) {
+    return {
+      action: "noop",
+      shouldConsumeManualLogout: false,
+      nextPending: pendingRedirect,
+    };
+  }
+
+  return {
+    action: "replace",
+    target,
+    shouldConsumeManualLogout: decision.omitNext,
+    nextPending: { path, target },
+  };
+}
+
+export function SessionGuardView({
+  path,
+  decision,
+  boundaryKey,
+  onRetry,
+  children,
+}: {
+  path: string;
+  decision: SessionGuardDecision;
+  boundaryKey: number;
+  onRetry: () => void;
+  children: ReactNode;
+}) {
+  const t = vi.auth.sessionGuard;
+  const content = (failure: ReactNode = null) => (
+    <>
+      {failure}
+      <Activity
+        key={
+          /^\/(reset-password|verify-email)$/.test(path)
+            ? "recovery"
+            : boundaryKey
+        }
+        mode={failure ? "hidden" : "visible"}
+      >
+        {children}
+      </Activity>
+    </>
+  );
+
+  if (decision.mode === "allow") {
+    return content();
+  }
+
+  const frame = (body: ReactNode) => (
+    <main className="mx-auto w-full max-w-xl space-y-4 p-8">{body}</main>
+  );
+
+  if (decision.mode === "pending") {
+    return frame(<p role="status">{t.restoring}</p>);
+  }
+
+  if (decision.mode === "logging-out") {
+    return frame(<p role="status">{t.loggingOut}</p>);
+  }
+
+  if (decision.mode === "redirect-login") {
+    const loginHref = buildLoginRedirectUrl(path, "", {
+      omitNext: decision.omitNext,
+    });
+    return frame(
+      <>
+        <p role="status">{t.redirectingToLogin}</p>
+        <Link href={loginHref} prefetch={false}>
+          {t.goToLogin}
+        </Link>
+      </>,
+    );
+  }
+
+  if (decision.mode === "forbidden") {
+    return frame(
+      <>
+        <p role="alert">{t.forbidden}</p>
+        <Link href="/security">{t.securityLink}</Link>
+        <Link href={decision.homeHref}>{t.homeLink}</Link>
+      </>,
+    );
+  }
+
+  const failure = frame(
+    <>
+      <p role="alert">
+        {decision.pendingLogout ? t.pendingLogoutError : t.verifyError}
+      </p>
+      <button type="button" onClick={onRetry}>
+        {t.retry}
+      </button>
+    </>,
+  );
+
+  if (decision.mode === "error-no-session") {
+    return failure;
+  }
+
+  return content(failure);
+}
+
 export const useSession = () =>
   useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+
 export default function SessionProvider({ children }: { children: ReactNode }) {
-  const state = useSession(),
-    path = usePathname();
+  const state = useSession();
+  const path = usePathname();
+  const router = useRouter();
+  const pendingRedirectRef = useRef<PendingLoginRedirect | null>(null);
   const identity = state.session?.user
     ? `${state.session.generation}:${state.session.user.id}:${state.session.user.role}`
     : null;
-  const [boundary, setBoundary] = useState<{ identity: string | null; key: number }>({ identity: null, key: 0 });
+  const [boundary, setBoundary] = useState<{
+    identity: string | null;
+    key: number;
+  }>({ identity: null, key: 0 });
   if (boundary.identity !== identity) {
     // Initial bootstrap must not remount public forms after they consume a URL fragment.
-    setBoundary({ identity, key: boundary.identity === null && boundary.key === 0 ? 0 : boundary.key + 1 });
+    setBoundary({
+      identity,
+      key: boundary.identity === null && boundary.key === 0 ? 0 : boundary.key + 1,
+    });
   }
   useEffect(() => {
     const disconnect = connectSessionEvents();
@@ -59,54 +228,50 @@ export default function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void bootstrap();
   }, [path]);
-  const customer = /^\/(account|bookings|notifications)(\/|$)/.test(path);
-  const role = customer
-    ? "CUSTOMER"
-    : path.startsWith("/dashboard")
-      ? "PROVIDER_OWNER"
-      : path.startsWith("/admin")
-        ? "ADMIN"
-        : path.startsWith("/staff")
-          ? "PROVIDER_STAFF"
-          : null;
-  const content = (failure: ReactNode = null) => <>
-    {failure}
-    <Activity key={/^\/(reset-password|verify-email)$/.test(path) ? "recovery" : boundary.key} mode={failure ? "hidden" : "visible"}>
+
+  const decision = evaluateSessionGuard({
+    pathname: path,
+    status: state.status,
+    user: state.session?.user ?? null,
+    hasPendingLogout: hasPendingLogout(),
+    manualLogout: isManualLogout(),
+  });
+  const omitNext =
+    decision.mode === "redirect-login" ? decision.omitNext : false;
+
+  useEffect(() => {
+    const search =
+      typeof window !== "undefined" ? window.location.search : "";
+    const effectDecision: SessionGuardDecision =
+      decision.mode === "redirect-login"
+        ? { mode: "redirect-login", omitNext }
+        : decision.mode === "allow"
+          ? { mode: "allow" }
+          : { mode: "pending" };
+    const outcome = computeSessionRedirectEffect({
+      decision: effectDecision,
+      path,
+      search,
+      pendingRedirect: pendingRedirectRef.current,
+      manualLogoutActive: isManualLogout(),
+    });
+    pendingRedirectRef.current = outcome.nextPending;
+    if (outcome.shouldConsumeManualLogout) {
+      consumeManualLogout();
+    }
+    if (outcome.action === "replace") {
+      router.replace(outcome.target);
+    }
+  }, [decision.mode, omitNext, path, router]);
+
+  return (
+    <SessionGuardView
+      path={path}
+      decision={decision}
+      boundaryKey={boundary.key}
+      onRetry={() => void retrySession().catch(() => {})}
+    >
       {children}
-    </Activity>
-  </>;
-  if (role || path === "/security") {
-    const frame = (body: ReactNode) => (
-      <main className="mx-auto w-full max-w-xl space-y-4 p-8">{body}</main>
-    );
-    if (state.status === "pending")
-      return frame(<p role="status">Đang khôi phục phiên…</p>);
-    const failed = state.status === "error";
-    const failure = failed ? frame(
-        <>
-          <p role="alert">Không thể xác minh phiên.</p>
-          <button onClick={() => void retrySession().catch(() => {})}>
-            Thử lại
-          </button>
-        </>,
-      ) : null;
-    if (failed && !state.session?.user) return failure;
-    if (!state.session?.user)
-      return frame(
-        <>
-          <p>Vui lòng đăng nhập để tiếp tục.</p>
-          <Link href="/login">Đăng nhập</Link>
-        </>,
-      );
-    if (role && state.session.user.role !== role)
-      return frame(
-        <>
-          <p role="alert">Bạn không có quyền truy cập trang này.</p>
-          <Link href="/security">Bảo mật tài khoản</Link>
-          <Link href={roleHome(state.session.user.role)}>Về trang của tôi</Link>
-        </>,
-      );
-    return content(failure);
-  }
-  return content();
+    </SessionGuardView>
+  );
 }

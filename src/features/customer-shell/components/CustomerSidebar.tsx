@@ -14,7 +14,7 @@ export default function CustomerSidebar({ onNavigate }: { onNavigate?: () => voi
   const path = usePathname();
   return <div className={styles.sidebarContent}>
     <div className={styles.identity}>
-      <Image src="/staff/ngoc-mai.png" alt="" aria-hidden="true" width={54} height={54} className={styles.avatar} />
+      <Image src="/avatars/ngoc-mai.png" alt="" aria-hidden="true" width={54} height={54} className={styles.avatar} />
       <div className={styles.identityText}>
         <p className={styles.customerName}>{profile.fullName}</p>
         <div className={styles.role}><span>{vi.customer.shell.sidebar.role}</span><span>{vi.customer.shell.sidebar.you}</span><CustomerAsset name="identity" /></div>
