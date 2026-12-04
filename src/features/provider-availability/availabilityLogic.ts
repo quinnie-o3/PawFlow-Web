@@ -22,6 +22,7 @@ import type {
   PendingWorkingHourUncertain,
   ProviderApiErrorInfo,
   ReconcileCreateResult,
+  ReconcileSlotCreateResult,
   ReconcileUpdateResult,
   ResolvedSlotService,
   SlotDialogSessionState,
@@ -1260,7 +1261,7 @@ export function reconcileSlotCreate(
   preSubmitIds: readonly string[],
   serverSlots: readonly ProviderAvailabilitySlot[],
   approvalStatus?: ProviderApprovalStatus | null,
-): ReconcileCreateResult<ProviderAvailabilitySlot> {
+): ReconcileSlotCreateResult {
   const known = new Set(preSubmitIds);
   const created =
     serverSlots.find(
@@ -1272,7 +1273,7 @@ export function reconcileSlotCreate(
   if (approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED") {
     return { outcome: "forbidden-lifecycle", approvalStatus };
   }
-  return { outcome: "not-created" };
+  return { outcome: "no-candidate-observed" };
 }
 
 export function reconcileSlotUpdate(
@@ -1931,6 +1932,46 @@ export function keepWorkingHoursUncertainOnLifecycleLock(
           ...base,
           reconciling: false,
           error,
+          reconcileNote: note,
+        }
+      : null,
+  };
+}
+
+/**
+ * Preserves slot pendingUncertain, editor.uncertain (including preSubmitIds &
+ * expected spec), and form locks when GET /availability/mine has not yet
+ * observed a matching created slot (e.g., MVCC before a late commit completes).
+ */
+export function keepSlotCreateNoCandidateObserved(
+  state: SlotDialogSessionState,
+  attemptIdentity: string,
+  note: string,
+): SlotDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          error: null,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const base =
+    state.editor && state.editor.identity === attemptIdentity
+      ? state.editor
+      : nextPending
+        ? buildSlotEditorFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    editor: base
+      ? {
+          ...base,
+          uncertain: base.uncertain ?? nextPending?.uncertain ?? null,
+          reconciling: false,
+          saveError: null,
           reconcileNote: note,
         }
       : null,

@@ -44,6 +44,7 @@ import {
   formatTimeHhMm,
   getDayOfWeekLabel,
   groupWorkingHoursByDay,
+  keepSlotCreateNoCandidateObserved,
   keepSlotUncertainOnLifecycleLock,
   keepWorkingHoursUncertainOnLifecycleLock,
   localDate,
@@ -2492,27 +2493,16 @@ export default function ProviderAvailabilityPage() {
           );
           return;
         }
-        setSlotSession((current) => {
-          const base =
-            current.editor && current.editor.identity === attemptIdentity
-              ? current.editor
-              : current.pendingUncertain &&
-                  current.pendingUncertain.identity === attemptIdentity
-                ? buildSlotEditorFromPending(current.pendingUncertain)
-                : null;
-          if (!base) return INITIAL_SLOT_DIALOG_SESSION;
-          return {
-            dialogOpen: true,
-            pendingUncertain: null,
-            editor: {
-              ...base,
-              reconciling: false,
-              uncertain: null,
-              saveError: null,
-              reconcileNote: slotLocale.reconcileNotCreated,
-            },
-          };
-        });
+        // SP02: absence in GET /availability/mine never proves the earlier POST
+        // rolled back (e.g., MVCC before a late commit); preserve preSubmitIds,
+        // expected spec, pendingUncertain and SlotDialog form locks.
+        setSlotSession((current) =>
+          keepSlotCreateNoCandidateObserved(
+            current,
+            attemptIdentity,
+            slotLocale.reconcileNoCandidateObserved,
+          ),
+        );
         return;
       }
 
@@ -2862,6 +2852,11 @@ export default function ProviderAvailabilityPage() {
                         activePendingSlotUncertain.error,
                         cooldownSeconds,
                       )}
+                    </p>
+                  )}
+                  {activePendingSlotUncertain.reconcileNote && (
+                    <p role="status">
+                      {activePendingSlotUncertain.reconcileNote}
                     </p>
                   )}
                   <div className={styles.formActions}>

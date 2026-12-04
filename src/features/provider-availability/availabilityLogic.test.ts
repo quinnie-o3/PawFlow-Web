@@ -32,6 +32,7 @@ import {
   INITIAL_SLOT_DIALOG_SESSION,
   INITIAL_WORKING_HOURS_SESSION,
   isSlotBookableUnderSchedule,
+  keepSlotCreateNoCandidateObserved,
   keepSlotUncertainOnLifecycleLock,
   keepWorkingHoursUncertainOnLifecycleLock,
   localDate,
@@ -713,6 +714,21 @@ test("Slot unknown reconciliation and local fallback merge preserve service meta
       },
       preIds,
       SLOTS,
+      "APPROVED",
+    ).outcome,
+    "no-candidate-observed",
+  );
+  assert.equal(
+    reconcileSlotCreate(
+      {
+        serviceId: "101",
+        slotDate: "2026-10-16",
+        startTime: "14:00",
+        endTime: "16:00",
+        capacity: 2,
+      },
+      preIds,
+      SLOTS,
       "REJECTED",
     ).outcome,
     "forbidden-lifecycle",
@@ -1122,4 +1138,125 @@ test("R3 lifecycle boundary on availability: forbidden-lifecycle keeps working-h
     ).outcome,
     "created",
   );
+});
+
+test("SP02 availability slot create: uncertain -> no-candidate-observed keeps lock & preSubmitIds -> created on 2nd check", () => {
+  const identity = "gen-1:30:PROVIDER_OWNER";
+  const preSubmitIds = SLOTS.map((s) => s.id);
+  const draft = {
+    serviceId: "101",
+    slotDate: "2026-10-16",
+    startTime: "14:00",
+    endTime: "16:00",
+    capacity: "2",
+  };
+  const expected = {
+    serviceId: "101",
+    slotDate: "2026-10-16",
+    startTime: "14:00",
+    endTime: "16:00",
+    capacity: 2,
+  };
+
+  // Step 1: Slot POST enters uncertain state with preSubmitIds & expected spec.
+  const uncertainSession = enterSlotUncertainSession(
+    openCreateSlotDialogSession(
+      INITIAL_SLOT_DIALOG_SESSION,
+      identity,
+      "2026-10-16",
+      "101",
+    ),
+    {
+      attemptIdentity: identity,
+      mode: "create",
+      slotId: null,
+      draft,
+      autoEndTime: false,
+      confirmAction: null,
+      uncertain: {
+        kind: "create",
+        preSubmitIds,
+        expected,
+      },
+      error: UNKNOWN_AVAILABILITY_ERROR,
+    },
+  );
+  const reconcilingSession = {
+    ...uncertainSession,
+    editor: uncertainSession.editor
+      ? { ...uncertainSession.editor, reconciling: true }
+      : null,
+  };
+
+  // Step 2: Reconcile attempt 1 while DB transaction is still blocked -> no-candidate-observed.
+  const firstReconcile = reconcileSlotCreate(
+    expected,
+    preSubmitIds,
+    SLOTS,
+    "APPROVED",
+  );
+  assert.equal(firstReconcile.outcome, "no-candidate-observed");
+
+  const neutralNote =
+    "Chưa ghi nhận khung giờ mới trên máy chủ sau lần kiểm tra vừa rồi.";
+  const afterFirstCheck = keepSlotCreateNoCandidateObserved(
+    reconcilingSession,
+    identity,
+    neutralNote,
+  );
+  assert.equal(afterFirstCheck.dialogOpen, true);
+  assert.notEqual(afterFirstCheck.pendingUncertain, null);
+  assert.notEqual(afterFirstCheck.editor?.uncertain, null);
+  assert.equal(afterFirstCheck.editor?.reconciling, false);
+  assert.equal(afterFirstCheck.editor?.saveError, null);
+  assert.equal(afterFirstCheck.editor?.reconcileNote, neutralNote);
+  assert.equal(afterFirstCheck.pendingUncertain?.reconcileNote, neutralNote);
+  assert.equal(afterFirstCheck.pendingUncertain?.uncertain.kind, "create");
+  if (afterFirstCheck.pendingUncertain?.uncertain.kind === "create") {
+    assert.deepEqual(
+      afterFirstCheck.pendingUncertain.uncertain.preSubmitIds,
+      preSubmitIds,
+    );
+    assert.deepEqual(
+      afterFirstCheck.pendingUncertain.uncertain.expected,
+      expected,
+    );
+  }
+
+  // Closing and reopening preserves lock, preSubmitIds, expected spec, and reconcileNote.
+  const closedAfterCheck = closeSlotDialogSession(afterFirstCheck);
+  const reopenedAfterCheck = reopenPendingSlotSession(
+    closedAfterCheck,
+    identity,
+  );
+  assert.equal(reopenedAfterCheck.dialogOpen, true);
+  assert.notEqual(reopenedAfterCheck.editor?.uncertain, null);
+  assert.equal(reopenedAfterCheck.editor?.reconcileNote, neutralNote);
+  assert.equal(reopenedAfterCheck.pendingUncertain?.uncertain.kind, "create");
+
+  // Step 3: Late INSERT commits -> Reconcile attempt 2 observes new slot outside preSubmitIds -> "created"!
+  const lateCommittedSlot = makeSlot({
+    id: "400",
+    serviceId: "101",
+    slotDate: "2026-10-16",
+    startTime: "14:00:00",
+    endTime: "16:00:00",
+    capacity: 2,
+    bookedCount: 0,
+    status: "OPEN",
+  });
+  const preservedUncertain = reopenedAfterCheck.pendingUncertain!.uncertain;
+  assert.equal(preservedUncertain.kind, "create");
+  if (preservedUncertain.kind === "create") {
+    const secondReconcile = reconcileSlotCreate(
+      preservedUncertain.expected,
+      preservedUncertain.preSubmitIds,
+      [...SLOTS, lateCommittedSlot],
+      "APPROVED",
+    );
+    assert.equal(secondReconcile.outcome, "created");
+    if (secondReconcile.outcome === "created") {
+      assert.equal(secondReconcile.item.id, "400");
+    }
+  }
 });

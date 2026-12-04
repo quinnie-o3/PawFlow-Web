@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { vi } from "../../lib/locale";
 import { PROVIDER_APPROVAL_STATUSES } from "./liveApi";
 import {
   evaluateProviderSessionBoundary,
@@ -84,6 +85,30 @@ describe("Provider lifecycle permission matrix (provider-lifecycle.policy.ts)", 
       assert.ok(copy.description.length > 0, `${status} description missing`);
       assert.equal(copy.permissions.status, status);
     }
+  });
+
+  it("describes SUSPENDED without misleading read-only phrasing and reflects existing booking wind-down permissions", () => {
+    const suspended = getProviderLifecycleCopy("SUSPENDED", "PawCare Center");
+    assert.equal(suspended.badge, "Đang tạm khóa");
+    assert.equal(suspended.title, "PawCare Center · Cơ sở đang bị tạm khóa");
+    assert.doesNotMatch(suspended.badge, /chỉ đọc/i);
+    assert.doesNotMatch(suspended.description, /chỉ đọc/i);
+    assert.match(suspended.description, /từ chối đơn chờ/i);
+    assert.match(suspended.description, /hoàn tất/i);
+    assert.match(suspended.description, /không đến/i);
+    assert.equal(suspended.permissions.canWindDownBookings, true);
+    assert.equal(suspended.permissions.canConfirmBookings, false);
+    assert.equal(suspended.permissions.canUpdateProfile, false);
+    assert.equal(suspended.permissions.canManageResources, false);
+
+    assert.equal(
+      vi.staff.workspace.errors.PROVIDER_SUSPENDED_READONLY,
+      "Cơ sở đang bị tạm khóa nên thao tác chỉnh sửa này không khả dụng.",
+    );
+    assert.doesNotMatch(
+      vi.staff.workspace.errors.PROVIDER_SUSPENDED_READONLY,
+      /chỉ đọc/i,
+    );
   });
 });
 

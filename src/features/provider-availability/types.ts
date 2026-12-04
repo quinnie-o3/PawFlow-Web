@@ -214,6 +214,14 @@ export type ReconcileCreateResult<T> =
     }>
   | Readonly<{ outcome: "not-created" }>;
 
+export type ReconcileSlotCreateResult =
+  | Readonly<{ outcome: "created"; item: ProviderAvailabilitySlot }>
+  | Readonly<{
+      outcome: "forbidden-lifecycle";
+      approvalStatus: "REJECTED" | "SUSPENDED";
+    }>
+  | Readonly<{ outcome: "no-candidate-observed" }>;
+
 export type ReconcileUpdateResult<T> =
   | Readonly<{ outcome: "saved"; item: T }>
   | Readonly<{ outcome: "not-found" }>

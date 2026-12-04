@@ -32,7 +32,7 @@ export type BookingTimeNoticeKind = "no-show-before-start" | "complete-before-st
 
 export type BookingReconcileOutcome =
   | "applied"
-  | "not-applied"
+  | "source-observed"
   | "changed-elsewhere";
 
 export type BookingFeedback = Readonly<{
