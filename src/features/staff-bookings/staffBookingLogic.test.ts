@@ -268,7 +268,19 @@ describe("staff-bookings/staffBookingLogic pure rules", () => {
     assert.equal(reconcileStaffUnknownMutation("CONFIRMED", "confirm"), "applied");
     assert.equal(
       reconcileStaffUnknownMutation("PENDING_CONFIRMATION", "confirm"),
-      "not-applied",
+      "source-observed",
+    );
+    assert.equal(
+      reconcileStaffUnknownMutation("PENDING_CONFIRMATION", "reject"),
+      "source-observed",
+    );
+    assert.equal(
+      reconcileStaffUnknownMutation("CONFIRMED", "complete"),
+      "source-observed",
+    );
+    assert.equal(
+      reconcileStaffUnknownMutation("CONFIRMED", "no-show"),
+      "source-observed",
     );
     assert.equal(
       reconcileStaffUnknownMutation("CANCELLED", "confirm"),
@@ -336,10 +348,11 @@ describe("staff-bookings/controller R1/R2/R3 & 403 lifecycle", () => {
     assert.equal(controller.getSnapshot().boundary.closeDialog, false);
   });
 
-  it("R1+R2: promotes aborted mutation on 503 hide, preserves PendingUncertainMap across dialog close/reopen, and purges on resetPrivateState", async () => {
+  it("R1+R2+SP01: promotes aborted mutation on 503 hide, keeps pendingUncertain locked on source-observed (check 1), unlocks on applied (check 2), and purges on resetPrivateState", async () => {
     let mutationSignal: AbortSignal | undefined;
     const mutationDeferred = deferred<StaffBooking>();
-    const detailStatus: StaffBookingStatus = "PENDING_CONFIRMATION";
+    let detailStatus: StaffBookingStatus = "PENDING_CONFIRMATION";
+    let rejectCalls = 0;
     let invalidatedCount = 0;
 
     const controller = createStaffBookingsController({
@@ -348,6 +361,7 @@ describe("staff-bookings/controller R1/R2/R3 & 403 lifecycle", () => {
         getStaffBookingDetail: async (id) =>
           makeDetail({ id, status: detailStatus }),
         rejectStaffBooking: (_id, _input, { signal } = {}) => {
+          rejectCalls++;
           mutationSignal = signal;
           const d = abortableDeferred<StaffBooking>(signal);
           void mutationDeferred.promise.then(d.resolve, d.reject);
@@ -407,10 +421,37 @@ describe("staff-bookings/controller R1/R2/R3 & 403 lifecycle", () => {
     assert.equal(controller.getSnapshot().draftState.reason, "Kín khung giờ");
     await flushMicrotasks();
 
-    // Reconcile when server confirms transition was NOT applied -> preserves reason in confirming state
+    // SP01 Check 1: server still returns PENDING_CONFIRMATION (MVCC snapshot) -> source-observed MUST stay locked!
     await controller.reconcileUnknown();
-    assert.equal(controller.getSnapshot().draftState.phase, "confirming");
+    assert.equal(controller.getSnapshot().draftState.phase, "unknown");
     assert.equal(controller.getSnapshot().draftState.reason, "Kín khung giờ");
+    assert.equal(controller.getSnapshot().feedback?.tone, "warning");
+    assert.match(
+      controller.getSnapshot().feedback?.message ?? "",
+      /Chờ xác nhận/,
+    );
+    assert.ok(
+      getPendingUncertain(
+        controller.getSnapshot().pendingUncertain,
+        controller.getSnapshot().boundary.identity,
+        "5001",
+      ),
+    );
+
+    // Cancel, edit reason, and duplicate submit remain strictly locked while source-observed.
+    controller.cancelAction();
+    controller.setDraftReason("Thử sửa khi đang khóa");
+    await controller.submitAction("reject", "Thử gửi lặp");
+    assert.equal(rejectCalls, 1);
+    assert.equal(controller.getSnapshot().draftState.phase, "unknown");
+    assert.equal(controller.getSnapshot().draftState.reason, "Kín khung giờ");
+
+    // SP01 Check 2: earlier transaction late-commits to REJECTED -> applied unlocks & syncs!
+    detailStatus = "REJECTED";
+    await controller.reconcileUnknown();
+    assert.equal(controller.getSnapshot().draftState.phase, "idle");
+    assert.equal(controller.getSnapshot().detailState.data?.status, "REJECTED");
+    assert.equal(controller.getSnapshot().feedback?.tone, "success");
     assert.equal(
       getPendingUncertain(
         controller.getSnapshot().pendingUncertain,
@@ -420,7 +461,7 @@ describe("staff-bookings/controller R1/R2/R3 & 403 lifecycle", () => {
       null,
     );
 
-    // Re-enter unknown then logout -> 100% purge
+    // Logout -> 100% purge
     controller.syncBoundary(makeSession({ status: "anonymous" }));
     assert.equal(controller.getSnapshot().listState.data, null);
     assert.equal(controller.getSnapshot().selectedBookingId, null);
@@ -429,6 +470,96 @@ describe("staff-bookings/controller R1/R2/R3 & 403 lifecycle", () => {
       {},
     );
     assert.ok(invalidatedCount >= 1);
+  });
+
+  it("SP01: clears pendingUncertain and syncs UI when reconcile observes changed-elsewhere or 404 BOOKING_NOT_FOUND", async () => {
+    let detailMode: "source" | "cancelled" | "not-found" = "source";
+
+    const controller = createStaffBookingsController({
+      api: makeStubApi({
+        listStaffBookings: async () => [
+          makeBooking({
+            id: "5001",
+            status:
+              detailMode === "cancelled"
+                ? "CANCELLED"
+                : "PENDING_CONFIRMATION",
+          }),
+          makeBooking({ id: "5002", status: "PENDING_CONFIRMATION" }),
+        ],
+        getStaffBookingDetail: async (id) => {
+          if (detailMode === "not-found") {
+            throw new ApiError("http", 404, "BOOKING_NOT_FOUND");
+          }
+          return makeDetail({
+            id,
+            status:
+              detailMode === "cancelled"
+                ? "CANCELLED"
+                : "PENDING_CONFIRMATION",
+          });
+        },
+        confirmStaffBooking: async () => {
+          throw new ApiError("network");
+        },
+      }),
+      runBootstrap: async () => null,
+    });
+
+    controller.syncBoundary(makeSession());
+    await flushMicrotasks();
+
+    // Case A: source-observed -> changed-elsewhere (CANCELLED) unlocks & clears pendingUncertain.
+    controller.openBooking("5001");
+    await flushMicrotasks();
+    controller.beginAction("confirm");
+    await controller.submitAction("confirm", "");
+    assert.equal(controller.getSnapshot().draftState.phase, "unknown");
+
+    await controller.reconcileUnknown();
+    assert.equal(controller.getSnapshot().draftState.phase, "unknown");
+    assert.ok(
+      getPendingUncertain(
+        controller.getSnapshot().pendingUncertain,
+        controller.getSnapshot().boundary.identity,
+        "5001",
+      ),
+    );
+
+    detailMode = "cancelled";
+    await controller.reconcileUnknown();
+    assert.equal(controller.getSnapshot().draftState.phase, "idle");
+    assert.equal(controller.getSnapshot().detailState.data?.status, "CANCELLED");
+    assert.equal(controller.getSnapshot().feedback?.tone, "warning");
+    assert.equal(
+      getPendingUncertain(
+        controller.getSnapshot().pendingUncertain,
+        controller.getSnapshot().boundary.identity,
+        "5001",
+      ),
+      null,
+    );
+
+    // Case B: 404 BOOKING_NOT_FOUND clears pendingUncertain & updates detailState.
+    detailMode = "source";
+    controller.openBooking("5002");
+    await flushMicrotasks();
+    controller.beginAction("confirm");
+    await controller.submitAction("confirm", "");
+    assert.equal(controller.getSnapshot().draftState.phase, "unknown");
+
+    detailMode = "not-found";
+    await controller.reconcileUnknown();
+    assert.equal(controller.getSnapshot().draftState.phase, "idle");
+    assert.equal(controller.getSnapshot().detailState.status, "not-found");
+    assert.equal(
+      getPendingUncertain(
+        controller.getSnapshot().pendingUncertain,
+        controller.getSnapshot().boundary.identity,
+        "5002",
+      ),
+      null,
+    );
   });
 
   it("403 STAFF_ASSOCIATION_REQUIRED closes dialog, clears stale data, PRESERVES PendingUncertainMap, and supports manual recheck", async () => {

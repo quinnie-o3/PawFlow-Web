@@ -26,12 +26,12 @@ import {
   EMPTY_BOOKING_DETAIL,
   EMPTY_BOOKING_DRAFT,
   EMPTY_PENDING_UNKNOWN_BOOKINGS,
+  applyBookingReconcileOutcome,
   buildReasonPayload,
   clearPendingUnknownBooking,
   createBookingDetailLoader,
   getPendingUnknownBooking,
   isBookingConflictOrNotFoundCode,
-  reconcileUnknownMutation,
   recoverAbortedBookingDraft,
   storePendingUnknownBooking,
   type BookingDetailLoader,
@@ -518,6 +518,15 @@ export function useProviderBookings() {
   const beginAction = useCallback((bookingId: string, action: ProviderBookingAction) => {
     const targetIdentity = currentIdentityRef.current;
     if (!targetIdentity || submittingRef.current || lockActionsRef.current) return;
+    const preservedUnknown = getPendingUnknownBooking(
+      pendingUnknownRef.current,
+      targetIdentity,
+      bookingId,
+    );
+    if (preservedUnknown) {
+      setDraftState(preservedUnknown);
+      return;
+    }
     setDraftState({
       identity: targetIdentity,
       bookingId,
@@ -533,24 +542,38 @@ export function useProviderBookings() {
   const cancelAction = useCallback(() => {
     if (submittingRef.current) return;
     const targetIdentity = currentIdentityRef.current;
-    setDraftState((current) => ({
-      identity: targetIdentity,
-      bookingId: current.bookingId,
-      action: null,
-      reason: "",
-      openedAtMs: null,
-      phase: "idle",
-      error: null,
-      reconcileError: null,
-    }));
+    setDraftState((current) => {
+      if (current.phase === "unknown" || current.phase === "reconciling") {
+        return current;
+      }
+      return {
+        identity: targetIdentity,
+        bookingId: current.bookingId,
+        action: null,
+        reason: "",
+        openedAtMs: null,
+        phase: "idle",
+        error: null,
+        reconcileError: null,
+      };
+    });
   }, []);
 
   const updateReason = useCallback((nextReason: string) => {
-    setDraftState((current) => ({
-      ...current,
-      reason: nextReason,
-      error: null,
-    }));
+    setDraftState((current) => {
+      if (
+        current.phase === "submitting" ||
+        current.phase === "unknown" ||
+        current.phase === "reconciling"
+      ) {
+        return current;
+      }
+      return {
+        ...current,
+        reason: nextReason,
+        error: null,
+      };
+    });
   }, []);
 
   const setDateRange = useCallback((fromDate: string, toDate: string) => {
@@ -569,7 +592,12 @@ export function useProviderBookings() {
         !targetIdentity ||
         !canFetchRef.current ||
         lockActionsRef.current ||
-        submittingRef.current
+        submittingRef.current ||
+        getPendingUnknownBooking(
+          pendingUnknownRef.current,
+          targetIdentity,
+          bookingId,
+        ) !== null
       ) {
         return;
       }
@@ -892,6 +920,7 @@ export function useProviderBookings() {
     if (!targetBookingId || !targetAction) return;
 
     submittingRef.current = true;
+    setFeedbackState(EMPTY_FEEDBACK);
     setDraftState((current) => ({
       ...current,
       phase: "reconciling",
@@ -975,86 +1004,31 @@ export function useProviderBookings() {
         return;
       }
 
-      const outcome = reconcileUnknownMutation(
-        detailResult.detail.status,
-        targetAction,
-      );
-      const statusLabel = BOOKING_STATUS_LABELS[detailResult.detail.status];
-      setPendingUnknownState((map) =>
-        clearPendingUnknownBooking(map, targetIdentity, targetBookingId),
-      );
-
-      if (outcome === "applied") {
-        setDraftState({
-          identity: targetIdentity,
-          bookingId: targetBookingId,
-          action: null,
-          reason: "",
-          openedAtMs: null,
-          phase: "idle",
-          error: null,
-          reconcileError: null,
-        });
-        setFeedbackState({
-          identity: targetIdentity,
-          feedback: {
-            bookingId: targetBookingId,
-            tone: "success",
-            message: formatMessage(vi.provider.bookings.unknown.applied, {
-              bookingId: targetBookingId,
-              status: statusLabel,
-            }),
-          },
-        });
-      } else if (outcome === "changed-elsewhere") {
-        setDraftState({
-          identity: targetIdentity,
-          bookingId: targetBookingId,
-          action: null,
-          reason: "",
-          openedAtMs: null,
-          phase: "idle",
-          error: null,
-          reconcileError: null,
-        });
-        setFeedbackState({
-          identity: targetIdentity,
-          feedback: {
-            bookingId: targetBookingId,
-            tone: "warning",
-            message: formatMessage(
-              vi.provider.bookings.unknown.changedElsewhere,
-              {
-                bookingId: targetBookingId,
-                status: statusLabel,
-              },
-            ),
-          },
-        });
-      } else {
-        // Still in source status: unlock submit while preserving reason draft!
-        setDraftState((current) => ({
-          ...current,
-          phase: "idle",
-          error: null,
-          reconcileError: null,
-        }));
-        setFeedbackState({
-          identity: targetIdentity,
-          feedback: {
-            bookingId: targetBookingId,
-            tone: "warning",
-            message: formatMessage(vi.provider.bookings.unknown.notApplied, {
-              bookingId: targetBookingId,
-              status: statusLabel,
-            }),
-          },
-        });
-      }
+      const preservedBase =
+        getPendingUnknownBooking(
+          pendingUnknownRef.current,
+          targetIdentity,
+          targetBookingId,
+        ) ?? draftState;
+      const transition = applyBookingReconcileOutcome({
+        identity: targetIdentity,
+        bookingId: targetBookingId,
+        action: targetAction,
+        serverStatus: detailResult.detail.status,
+        currentDraft: preservedBase,
+        pendingUnknown: pendingUnknownRef.current,
+      });
+      pendingUnknownRef.current = transition.pendingUnknown;
+      setPendingUnknownState(transition.pendingUnknown);
+      setDraftState(transition.draft);
+      setFeedbackState({
+        identity: targetIdentity,
+        feedback: transition.feedback,
+      });
     } finally {
       submittingRef.current = false;
     }
-  }, [draftState.action, draftState.bookingId, fetchBookingDetail, fetchBookingsList, reloadProfile]);
+  }, [draftState, fetchBookingDetail, fetchBookingsList, reloadProfile]);
 
   const reloadAll = useCallback(async () => {
     if (cooldownSeconds > 0 || lockActionsRef.current) return;

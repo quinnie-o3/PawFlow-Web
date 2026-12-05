@@ -1,3 +1,4 @@
+import { formatMessage, vi } from "../../lib/locale";
 import { formatDateOnly, TIME_ZONE } from "../customer-catalog/catalogLogic";
 import {
   normalizeBookingNote,
@@ -76,6 +77,7 @@ export type LiveCancelState =
       failedAt: number;
       cooldownUntil: number | null;
       reconcileError: LiveCancelError | null;
+      reconcileNote?: string | null;
     }>
   | Readonly<{
       phase: "reconciling";
@@ -128,7 +130,7 @@ export type SettleCancelReconcileResult =
     }>
   | Readonly<{
       state: LiveCancelState;
-      resolution: "still-cancellable";
+      resolution: "source-observed";
       detail: LiveCustomerBookingDetail;
     }>
   | Readonly<{
@@ -492,6 +494,7 @@ export function settleCancelSubmit(
       failedAt,
       cooldownUntil,
       reconcileError: null,
+      reconcileNote: null,
     };
   }
 
@@ -545,6 +548,14 @@ export function beginCancelReconcile(
   };
 }
 
+/**
+ * Settles GET /bookings/mine/:id reconciliation for an uncertain cancel attempt.
+ * Observing a cancellable source status ("PENDING_CONFIRMATION" or "CONFIRMED")
+ * never proves the earlier POST rolled back (even if the client clock has now
+ * reached slotStartMs, because BE captures its scheduling clock before waiting
+ * on the booking row lock), so "source-observed" keeps phase "unknown" locked
+ * with a neutral reconcileNote rather than reopening the cancel form.
+ */
 export function settleCancelReconcile(
   state: LiveCancelState,
   requestId: number,
@@ -552,8 +563,9 @@ export function settleCancelReconcile(
   outcome:
     | Readonly<{ kind: "detail"; detail: LiveCustomerBookingDetail }>
     | Readonly<{ kind: "error"; error: LiveCancelError; failedAt: number }>,
-  now: number,
+  now?: number,
 ): SettleCancelReconcileResult {
+  void now;
   if (
     state.phase !== "reconciling" ||
     state.requestId !== requestId ||
@@ -580,22 +592,32 @@ export function settleCancelReconcile(
         },
       };
     }
-    const eligibility = evaluateCancelEligibility(detail, now);
-    if (eligibility.eligible) {
+    if (
+      detail.status === "PENDING_CONFIRMATION" ||
+      detail.status === "CONFIRMED"
+    ) {
       return {
-        resolution: "still-cancellable",
+        resolution: "source-observed",
         detail,
         state: {
-          phase: "confirming",
-          bookingId: detail.id,
+          phase: "unknown",
+          bookingId: state.bookingId,
           identity: state.identity,
           reason: state.reason,
+          error: state.originalError,
+          failedAt: state.failedAt,
+          cooldownUntil: null,
+          reconcileError: null,
+          reconcileNote: formatMessage(
+            vi.booking.live.cancelReconcileSourceObserved,
+            { status: vi.booking.statuses[detail.status] },
+          ),
         },
       };
     }
     return {
       resolution: "no-longer-cancellable",
-      reasonCode: eligibility.reasonCode,
+      reasonCode: "CANCEL_STATUS",
       detail,
       state: { phase: "idle" },
     };
@@ -622,6 +644,7 @@ export function settleCancelReconcile(
       failedAt: state.failedAt,
       cooldownUntil: computeCooldownUntil(error, failedAt),
       reconcileError: error,
+      reconcileNote: null,
     },
   };
 }

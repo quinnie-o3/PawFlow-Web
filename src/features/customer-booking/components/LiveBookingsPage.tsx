@@ -677,7 +677,7 @@ export function LiveBookingDetailPage({ bookingId }: { bookingId: string }) {
   const pendingUnknownCancel =
     boundary.mode === "customer" &&
     detail !== null &&
-    cancelState.phase === "unknown" &&
+    (cancelState.phase === "unknown" || cancelState.phase === "reconciling") &&
     cancelState.identity === boundary.identity &&
     cancelState.bookingId === detail.id
       ? cancelState
@@ -971,13 +971,14 @@ export function LiveBookingDetailPage({ bookingId }: { bookingId: string }) {
       if (result.resolution === "ignored") return;
       commitCancel(result.state);
       if (result.resolution === "cancelled") {
+        privateCache.invalidate(queryKeys.bookings.all());
         setCancelDialogOpen(false);
         setDialogNotice(null);
         setPageNotice(t.cancelConfirmedAfterSync);
-      } else if (result.resolution === "still-cancellable") {
-        setCancelDialogOpen(true);
-        setDialogNotice(t.cancelReconcileStillOpen);
+      } else if (result.resolution === "source-observed") {
+        setDialogNotice(null);
       } else if (result.resolution === "no-longer-cancellable") {
+        privateCache.invalidate(queryKeys.bookings.all());
         setCancelDialogOpen(false);
         setDialogNotice(null);
         setPageNotice(
@@ -1019,14 +1020,13 @@ export function LiveBookingDetailPage({ bookingId }: { bookingId: string }) {
       );
       if (result.resolution === "ignored") return;
       commitCancel(result.state);
-      if (
-        result.resolution === "terminal-error" &&
-        err.code === "BOOKING_NOT_FOUND"
-      ) {
-        privateCache.invalidate(queryKeys.bookings.all());
+      if (result.resolution === "terminal-error") {
         setCancelDialogOpen(false);
         setDialogNotice(null);
-        setDetailState({ status: "not-found", data: null, error: null });
+        if (err.code === "BOOKING_NOT_FOUND") {
+          privateCache.invalidate(queryKeys.bookings.all());
+          setDetailState({ status: "not-found", data: null, error: null });
+        }
       }
     }
   }
@@ -1083,11 +1083,16 @@ export function LiveBookingDetailPage({ bookingId }: { bookingId: string }) {
                 <strong>{t.cancelUnknownTitle}</strong>
               </p>
               <p>{t.cancelUnknownDescription}</p>
-              {pendingUnknownCancel.reconcileError && (
-                <p className={styles.error}>
-                  {t.errors[pendingUnknownCancel.reconcileError.code]}
-                </p>
-              )}
+              {pendingUnknownCancel.phase === "unknown" &&
+                pendingUnknownCancel.reconcileNote && (
+                  <p role="status">{pendingUnknownCancel.reconcileNote}</p>
+                )}
+              {pendingUnknownCancel.phase === "unknown" &&
+                pendingUnknownCancel.reconcileError && (
+                  <p className={styles.error}>
+                    {t.errors[pendingUnknownCancel.reconcileError.code]}
+                  </p>
+                )}
               {cooldownSeconds > 0 && (
                 <p role="status">
                   {formatMessage(t.cooldownWait, { seconds: cooldownSeconds })}
@@ -1242,6 +1247,11 @@ export function LiveBookingDetailPage({ bookingId }: { bookingId: string }) {
                 </p>
                 <p>{t.cancelUnknownDescription}</p>
               </div>
+              {cancelState.phase === "unknown" && cancelState.reconcileNote && (
+                <p className={styles.notice} role="status">
+                  {cancelState.reconcileNote}
+                </p>
+              )}
               <label className={styles.field}>
                 {vi.booking.reasonOptional}
                 <textarea value={cancelState.reason} disabled readOnly />

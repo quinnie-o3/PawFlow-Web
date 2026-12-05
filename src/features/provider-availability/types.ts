@@ -212,7 +212,10 @@ export type ReconcileCreateResult<T> =
       outcome: "forbidden-lifecycle";
       approvalStatus: "REJECTED" | "SUSPENDED";
     }>
-  | Readonly<{ outcome: "not-created" }>;
+  | Readonly<{ outcome: "no-candidate-observed" }>;
+
+export type ReconcileSlotCreateResult =
+  ReconcileCreateResult<ProviderAvailabilitySlot>;
 
 export type ReconcileUpdateResult<T> =
   | Readonly<{ outcome: "saved"; item: T }>
@@ -221,7 +224,7 @@ export type ReconcileUpdateResult<T> =
       outcome: "forbidden-lifecycle";
       approvalStatus: "REJECTED" | "SUSPENDED";
     }>
-  | Readonly<{ outcome: "not-saved" }>;
+  | Readonly<{ outcome: "source-observed" }>;
 
 export type ResolvedSlotService = Readonly<{
   id: string;
