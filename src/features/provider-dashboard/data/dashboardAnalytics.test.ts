@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
 import type {
   ProviderBooking,
   ProviderDashboard,
   ProviderDssAlert,
 } from "../../provider-workspace/liveApi";
+import type { ProviderProfileLoadStatus } from "../../provider-workspace/useProviderProfile";
+import { useProviderDashboard } from "../useProviderDashboard";
 import {
   buildBookingRequestsPreview,
   buildDashboardMetricCards,
@@ -334,4 +337,228 @@ test("buildStatusSeriesFromBookings adapts bucket count to <= 7 across 7d, 30d, 
     validateDashboardDateRange({ start: "2026-11-01", end: "2026-11-30" }),
     null,
   );
+});
+
+test("useProviderDashboard does not abort or duplicate mount API calls when profileStatus transitions loading -> ready", () => {
+  assert.equal(typeof useProviderDashboard, "function");
+  const req = createRequire(__filename);
+  const hookPath = req.resolve("../useProviderDashboard");
+  const reactPath = req.resolve("react");
+  const profilePath = req.resolve("../../provider-workspace/useProviderProfile");
+  const liveApiPath = req.resolve("../../provider-workspace/liveApi");
+
+  const savedCache = new Map<string, NodeJS.Module | undefined>([
+    [hookPath, req.cache[hookPath]],
+    [reactPath, req.cache[reactPath]],
+    [profilePath, req.cache[profilePath]],
+    [liveApiPath, req.cache[liveApiPath]],
+  ]);
+
+  const hooks: unknown[] = [];
+  let cursor = 0;
+  const pendingEffects: Array<{
+    slot: number;
+    effect: () => void | (() => void);
+    deps?: readonly unknown[];
+  }> = [];
+
+  function depsChanged(
+    prev: readonly unknown[] | undefined,
+    next: readonly unknown[] | undefined,
+  ): boolean {
+    if (!prev || !next || prev.length !== next.length) return true;
+    for (let i = 0; i < next.length; i++) {
+      if (!Object.is(prev[i], next[i])) return true;
+    }
+    return false;
+  }
+
+  const fakeReact = {
+    useState<T>(initial: T | (() => T)) {
+      const idx = cursor++;
+      if (!(idx in hooks)) {
+        hooks[idx] =
+          typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hooks[idx] =
+          typeof next === "function"
+            ? (next as (prev: T) => T)(hooks[idx] as T)
+            : next;
+      };
+      return [hooks[idx] as T, setState] as const;
+    },
+    useRef<T>(initial: T) {
+      const idx = cursor++;
+      if (!(idx in hooks)) {
+        hooks[idx] = { current: initial };
+      }
+      return hooks[idx] as { current: T };
+    },
+    useMemo<T>(factory: () => T, deps?: readonly unknown[]) {
+      const idx = cursor++;
+      const entry = hooks[idx] as
+        | { value: T; deps?: readonly unknown[] }
+        | undefined;
+      if (!entry || depsChanged(entry.deps, deps)) {
+        const value = factory();
+        hooks[idx] = { value, deps };
+        return value;
+      }
+      return entry.value;
+    },
+    useCallback<T extends (...args: never[]) => unknown>(
+      fn: T,
+      deps?: readonly unknown[],
+    ) {
+      return fakeReact.useMemo(() => fn, deps);
+    },
+    useEffect(effect: () => void | (() => void), deps?: readonly unknown[]) {
+      const idx = cursor++;
+      pendingEffects.push({ slot: idx, effect, deps });
+    },
+  };
+
+  function flushEffects() {
+    while (pendingEffects.length > 0) {
+      const next = pendingEffects.shift()!;
+      const prev = hooks[next.slot] as
+        | { deps?: readonly unknown[]; cleanup?: void | (() => void) }
+        | undefined;
+      if (!prev || depsChanged(prev.deps, next.deps)) {
+        if (typeof prev?.cleanup === "function") prev.cleanup();
+        const cleanup = next.effect();
+        hooks[next.slot] = { deps: next.deps, cleanup };
+      }
+    }
+  }
+
+  function unmountEffects() {
+    for (const entry of hooks) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        "cleanup" in entry &&
+        typeof (entry as { cleanup?: unknown }).cleanup === "function"
+      ) {
+        (entry as { cleanup: () => void }).cleanup();
+      }
+    }
+  }
+
+  let profileStatus: ProviderProfileLoadStatus = "loading";
+  const markNotFound = () => {
+    profileStatus = "not-found";
+  };
+  const reloadProfile = async () => ({ ok: false as const, aborted: true as const });
+
+  const calls = { dashboard: 0, bookings: 0, services: 0, slots: 0 };
+  const aborts = { dashboard: 0, bookings: 0, services: 0, slots: 0 };
+
+  function trackCall(
+    key: keyof typeof calls,
+    options?: { signal?: AbortSignal },
+  ) {
+    calls[key]++;
+    options?.signal?.addEventListener("abort", () => {
+      aborts[key]++;
+    });
+    return new Promise<never>(() => {});
+  }
+
+  const realLiveApi = req(liveApiPath) as Record<string, unknown>;
+
+  try {
+    const stubModule = (id: string, exportsObj: unknown) => {
+      req.cache[id] = {
+        id,
+        filename: id,
+        loaded: true,
+        exports: exportsObj,
+        children: [],
+        paths: [],
+        path: id,
+        isPreloading: false,
+        require: req,
+      } as unknown as NodeJS.Module;
+    };
+
+    delete req.cache[hookPath];
+    stubModule(reactPath, fakeReact);
+    stubModule(profilePath, {
+      useProviderProfile: () => ({
+        sessionBoundary: {
+          mode: "owner",
+          canFetchPrivate: true,
+          identity: "gen-1:30:PROVIDER_OWNER",
+          resetPrivateState: false,
+          hidePrivateData: false,
+          lockActions: false,
+          closeDialog: false,
+        },
+        owner: null,
+        status: profileStatus,
+        profile: null,
+        permissions: null,
+        reloading: false,
+        error: null,
+        refreshError: null,
+        reload: reloadProfile,
+        applyProfile: () => {},
+        markNotFound,
+      }),
+    });
+    stubModule(liveApiPath, {
+      ...realLiveApi,
+      getProviderDashboard: (
+        _params: unknown,
+        options?: { signal?: AbortSignal },
+      ) => trackCall("dashboard", options),
+      listProviderBookings: (options?: { signal?: AbortSignal }) =>
+        trackCall("bookings", options),
+      listMyServices: (options?: { signal?: AbortSignal }) =>
+        trackCall("services", options),
+      listMyAvailabilitySlots: (options?: { signal?: AbortSignal }) =>
+        trackCall("slots", options),
+    });
+
+    const loaded = req(hookPath) as {
+      useProviderDashboard: typeof useProviderDashboard;
+    };
+
+    const render = () => {
+      cursor = 0;
+      loaded.useProviderDashboard();
+      flushEffects();
+    };
+
+    // 1) Initial mount while profile is still "loading" => 4 dashboard endpoints called once each
+    render();
+    assert.deepEqual(calls, { dashboard: 1, bookings: 1, services: 1, slots: 1 });
+    assert.deepEqual(aborts, { dashboard: 0, bookings: 0, services: 0, slots: 0 });
+
+    // 2) Profile resolves "loading" -> "ready" => MUST NOT abort or re-fire any endpoint
+    profileStatus = "ready";
+    render();
+    assert.deepEqual(calls, { dashboard: 1, bookings: 1, services: 1, slots: 1 });
+    assert.deepEqual(aborts, { dashboard: 0, bookings: 0, services: 0, slots: 0 });
+
+    // 3) Profile transitions to "not-found" => aborts active requests without firing new calls
+    profileStatus = "not-found";
+    render();
+    assert.deepEqual(calls, { dashboard: 1, bookings: 1, services: 1, slots: 1 });
+    assert.deepEqual(aborts, { dashboard: 1, bookings: 1, services: 1, slots: 1 });
+
+    // 4) Profile recovers "not-found" -> "ready" => fetches fresh wave once
+    profileStatus = "ready";
+    render();
+    assert.deepEqual(calls, { dashboard: 2, bookings: 2, services: 2, slots: 2 });
+
+    unmountEffects();
+  } finally {
+    for (const [key, mod] of savedCache) {
+      if (mod) req.cache[key] = mod;
+      else delete req.cache[key];
+    }
+  }
 });
