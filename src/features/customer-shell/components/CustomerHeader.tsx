@@ -44,7 +44,9 @@ export default function CustomerHeader() {
             menu.current.querySelector("summary")?.focus();
           }
         }} onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+            event.currentTarget.open = false;
+          }
         }}>
           <summary aria-label={vi.customer.shell.header.openMenu}><Menu aria-hidden="true" size={22} /></summary>
           <div className={styles.menuPanel}><CustomerSidebar onNavigate={() => {

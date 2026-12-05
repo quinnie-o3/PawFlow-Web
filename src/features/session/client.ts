@@ -89,6 +89,13 @@ export function connectSessionEvents() {
   if (typeof BroadcastChannel !== "undefined") {
     channel = new BroadcastChannel("pawflow-session");
     channel.onmessage = (event) => {
+      if (event.data === "logout-cleared") {
+        pendingLogout = null;
+        ending = false;
+        clearClient("pending");
+        void bootstrap();
+        return;
+      }
       try {
         pendingLogout = window.localStorage.getItem(logoutKey);
       } catch {}
@@ -97,7 +104,22 @@ export function connectSessionEvents() {
       if (!ending) void bootstrap();
     };
   }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== logoutKey) return;
+    if (event.newValue === null && ending) {
+      pendingLogout = null;
+      ending = false;
+      clearClient("pending");
+      void bootstrap();
+    }
+  };
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("storage", onStorage);
+  }
   return () => {
+    if (typeof window.removeEventListener === "function") {
+      window.removeEventListener("storage", onStorage);
+    }
     channel?.close();
     channel = undefined;
   };
@@ -220,7 +242,7 @@ export async function logout() {
     ending = false;
     rememberLogout(null);
     clearClient("anonymous", { manualLogout: true });
-    notifySessionChange();
+    channel?.postMessage("logout-cleared");
     return revoked;
   } catch (error) {
     clearClient("error", { manualLogout: true });

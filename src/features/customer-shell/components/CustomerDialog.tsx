@@ -3,6 +3,24 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import styles from "../customerShell.module.css";
 
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+
+function getFocusableControls(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (
+      el.hasAttribute("disabled") ||
+      el.getAttribute("aria-hidden") === "true" ||
+      el.tabIndex < 0 ||
+      el.closest("[hidden], [inert]")
+    ) {
+      return false;
+    }
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    return !style || (style.display !== "none" && style.visibility !== "hidden");
+  });
+}
+
 export default function CustomerDialog({ title, description, busy, onClose, children, closeLabel = vi.customer.shell.dialog.close, returnFocusId }: {
   title: string; description: string; busy: boolean; onClose: () => void; children: ReactNode; closeLabel?: string; returnFocusId?: string;
 }) {
@@ -40,15 +58,13 @@ export default function CustomerDialog({ title, description, busy, onClose, chil
     }}
     onKeyDown={(event) => {
       if (event.key !== "Tab") return;
-      const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]');
-      const first = controls[0]; const last = controls[controls.length - 1];
-      if (!first) { event.preventDefault(); event.currentTarget.focus(); return; }
-      if (document.activeElement === event.currentTarget) {
-        event.preventDefault(); (event.shiftKey ? last : first).focus(); return;
-      }
-      if (first && last && ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last))) {
-        event.preventDefault(); (event.shiftKey ? last : first).focus();
-      }
+      const controls = getFocusableControls(event.currentTarget);
+      if (controls.length === 0) { event.preventDefault(); event.currentTarget.focus(); return; }
+      event.preventDefault();
+      const active = document.activeElement;
+      const idx = active instanceof HTMLElement ? controls.indexOf(active) : -1;
+      const next = idx === -1 ? (event.shiftKey ? controls.length - 1 : 0) : (idx + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+      controls[next]?.focus();
     }}>
     <div className={styles.dialogHeading}>
       <h2 id={titleId}>{title}</h2>

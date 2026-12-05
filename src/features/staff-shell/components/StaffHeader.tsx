@@ -44,7 +44,11 @@ export default function StaffHeader() {
       <Image src="/avatars/ngoc-mai.png" width={44} height={44} alt="" className={styles.avatar} />
       <span className={styles.language} title={vi.staff.shell.header.languageUnavailable}>VI / EN</span>
       <details ref={menu} className={styles.mobileMenu}
-        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+        onBlur={(event) => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+            event.currentTarget.open = false;
+          }
+        }}
         onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
         <summary aria-label={vi.staff.shell.header.openMenu}><Menu size={22} aria-hidden="true" /></summary>
         <div className={styles.menuPanel}><p>{formatMessage(vi.staff.shell.mobileIdentity, { name: staffName, workspace: vi.staff.shell.workspaceLabel })}</p><StaffNavigation label={vi.staff.shell.header.compactMenu} onNavigate={closeMenu} /></div>

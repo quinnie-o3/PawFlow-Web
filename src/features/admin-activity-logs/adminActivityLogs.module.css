@@ -10,7 +10,7 @@
 
 .filterGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -19,6 +19,11 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  grid-column: span 2;
+}
+
+.field:has(.dateInputRow) {
+  grid-column: span 3;
 }
 
 .field label {
@@ -172,11 +177,37 @@
   .filterGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .field {
+    grid-column: auto;
+  }
+
+  .field:has(.dateInputRow) {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 699px) {
   .filterGrid,
   .metadataList {
     grid-template-columns: 1fr;
+  }
+
+  .field,
+  .field:has(.dateInputRow) {
+    grid-column: auto;
+  }
+
+  .dateInputRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dateInputRow input {
+    flex: none;
+  }
+
+  .clearSmallButton {
+    align-self: flex-start;
   }
 }

@@ -40,7 +40,7 @@ export default function AdminHeader() {
     <div className={styles.desktopNavigation}><AdminNavigation label="Menu Admin" compact /></div>
     <div className={styles.headerActions}><span className={styles.adminIdentity} aria-label={adminAreaLabel}><UserAvatar size={44} /></span>
       <span className={styles.language} title={vi.admin.shell.header.languageUnavailable}>VI / EN</span>
-      <details ref={menu} className={styles.mobileMenu} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
+      <details ref={menu} className={styles.mobileMenu} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
         <summary aria-label={vi.admin.shell.header.openMenu}><Menu size={22} aria-hidden="true" /></summary>
         <div className={styles.menuPanel}><AdminNavigation label={vi.admin.shell.header.compactMenu} onNavigate={closeMenu} /></div>
       </details>

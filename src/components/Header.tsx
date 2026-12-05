@@ -104,7 +104,9 @@ export default function Header({ provider = false }: { provider?: boolean }) {
                 }
               }}
               onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+                  event.currentTarget.open = false;
+                }
               }}>
               <summary aria-label={vi.common.a11y.openNavigation} title={vi.common.a11y.navigation} className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-[6px] bg-[var(--surface-primary)] text-[var(--accent-hover)] [&::-webkit-details-marker]:hidden"><Menu aria-hidden="true" focusable="false" size={20} strokeWidth={2} /></summary>
               <nav aria-label={vi.common.a11y.compactNavigation} className="absolute right-0 top-full mt-2 max-h-[calc(100dvh-84px)] w-[220px] overflow-y-auto overscroll-contain rounded-[8px] bg-white p-2 shadow-lg">
