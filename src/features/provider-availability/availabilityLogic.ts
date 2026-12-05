@@ -22,6 +22,7 @@ import type {
   PendingWorkingHourUncertain,
   ProviderApiErrorInfo,
   ReconcileCreateResult,
+  ReconcileSlotCreateResult,
   ReconcileUpdateResult,
   ResolvedSlotService,
   SlotDialogSessionState,
@@ -624,7 +625,7 @@ export function reconcileWorkingHourCreate(
   if (approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED") {
     return { outcome: "forbidden-lifecycle", approvalStatus };
   }
-  return { outcome: "not-created" };
+  return { outcome: "no-candidate-observed" };
 }
 
 export function reconcileWorkingHourUpdate(
@@ -643,7 +644,7 @@ export function reconcileWorkingHourUpdate(
   if (approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED") {
     return { outcome: "forbidden-lifecycle", approvalStatus };
   }
-  return { outcome: "not-saved" };
+  return { outcome: "source-observed" };
 }
 
 export function reconcileWorkingHourDeactivate(
@@ -1260,7 +1261,7 @@ export function reconcileSlotCreate(
   preSubmitIds: readonly string[],
   serverSlots: readonly ProviderAvailabilitySlot[],
   approvalStatus?: ProviderApprovalStatus | null,
-): ReconcileCreateResult<ProviderAvailabilitySlot> {
+): ReconcileSlotCreateResult {
   const known = new Set(preSubmitIds);
   const created =
     serverSlots.find(
@@ -1272,7 +1273,7 @@ export function reconcileSlotCreate(
   if (approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED") {
     return { outcome: "forbidden-lifecycle", approvalStatus };
   }
-  return { outcome: "not-created" };
+  return { outcome: "no-candidate-observed" };
 }
 
 export function reconcileSlotUpdate(
@@ -1291,7 +1292,7 @@ export function reconcileSlotUpdate(
   if (approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED") {
     return { outcome: "forbidden-lifecycle", approvalStatus };
   }
-  return { outcome: "not-saved" };
+  return { outcome: "source-observed" };
 }
 
 export function reconcileSlotCancel(
@@ -1898,6 +1899,47 @@ export function reopenPendingSlotSession(
 }
 
 /**
+ * Preserves working-hours pendingUncertain, dialog.uncertain (including create
+ * preSubmitIds/expected or update/reactivate/deactivate spec), and form/list
+ * locks when GET /providers/me/working-hours has not yet observed the target
+ * change (e.g., MVCC snapshot before a late DB commit completes).
+ */
+export function keepWorkingHoursUncertainOnObserved(
+  state: WorkingHoursDialogSessionState,
+  attemptIdentity: string,
+  note: string,
+): WorkingHoursDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          error: null,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const base =
+    state.dialog && state.dialog.identity === attemptIdentity
+      ? state.dialog
+      : nextPending
+        ? buildWorkingHoursDialogFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    dialog: base
+      ? {
+          ...base,
+          uncertain: base.uncertain ?? nextPending?.uncertain ?? null,
+          reconciling: false,
+          error: null,
+          reconcileNote: note,
+        }
+      : null,
+  };
+}
+
+/**
  * Preserves working-hours pendingUncertain & dialog.uncertain when reconcile sees
  * REJECTED/SUSPENDED before an earlier in-flight mutation settled, so the guard
  * survives SUSPENDED/REJECTED -> APPROVED transitions until reconciled.
@@ -1931,6 +1973,88 @@ export function keepWorkingHoursUncertainOnLifecycleLock(
           ...base,
           reconciling: false,
           error,
+          reconcileNote: note,
+        }
+      : null,
+  };
+}
+
+/**
+ * Preserves slot pendingUncertain, editor.uncertain (including preSubmitIds &
+ * expected spec), and form locks when GET /availability/mine has not yet
+ * observed a matching created slot (e.g., MVCC before a late commit completes).
+ */
+export function keepSlotCreateNoCandidateObserved(
+  state: SlotDialogSessionState,
+  attemptIdentity: string,
+  note: string,
+): SlotDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          error: null,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const base =
+    state.editor && state.editor.identity === attemptIdentity
+      ? state.editor
+      : nextPending
+        ? buildSlotEditorFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    editor: base
+      ? {
+          ...base,
+          uncertain: base.uncertain ?? nextPending?.uncertain ?? null,
+          reconciling: false,
+          saveError: null,
+          reconcileNote: note,
+        }
+      : null,
+  };
+}
+
+/**
+ * Preserves slot pendingUncertain, editor.uncertain (including update/status/
+ * cancel spec and confirmAction), and form/status locks when
+ * GET /availability/mine still observes source state (e.g., MVCC snapshot
+ * before a late PATCH/DELETE commit completes).
+ */
+export function keepSlotUncertainOnSourceObserved(
+  state: SlotDialogSessionState,
+  attemptIdentity: string,
+  note: string,
+): SlotDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          error: null,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const base =
+    state.editor && state.editor.identity === attemptIdentity
+      ? state.editor
+      : nextPending
+        ? buildSlotEditorFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    editor: base
+      ? {
+          ...base,
+          uncertain: base.uncertain ?? nextPending?.uncertain ?? null,
+          reconciling: false,
+          saveError: null,
+          statusError: null,
           reconcileNote: note,
         }
       : null,

@@ -1,5 +1,5 @@
 import { isRequestCancelled } from "../../lib/api/errors";
-import { vi } from "../../lib/locale";
+import { formatMessage, vi } from "../../lib/locale";
 import { matchesSearch, normalizeSearch } from "../../lib/search";
 import {
   isValidCalendarDate,
@@ -16,6 +16,7 @@ import type {
   BookingActionOption,
   BookingDetailLoadState,
   BookingDraftState,
+  BookingFeedback,
   BookingFilters,
   BookingReconcileOutcome,
   BookingSummaryItem,
@@ -328,7 +329,7 @@ export function reconcileUnknownMutation(
     return "applied";
   }
   if (serverStatus === ACTION_SOURCE_STATUS[action]) {
-    return "not-applied";
+    return "source-observed";
   }
   return "changed-elsewhere";
 }
@@ -439,6 +440,112 @@ export function getPendingUnknownBooking(
     ? map.byBookingId[bookingId]
     : null;
   return found && found.phase === "unknown" ? found : null;
+}
+
+export type BookingReconcileTransition = Readonly<{
+  outcome: BookingReconcileOutcome;
+  pendingUnknown: PendingUnknownBookingMap;
+  draft: BookingDraftState;
+  feedback: BookingFeedback;
+}>;
+
+/**
+ * Applies the outcome of GET /bookings/provider/:id reconciliation for an uncertain
+ * booking mutation:
+ * - "source-observed": keeps pendingUnknownState & phase="unknown" locked (MVCC
+ *   snapshot showing source status never proves the prior transaction aborted).
+ * - "applied" / "changed-elsewhere": clears pendingUnknownState and resets draft.
+ */
+export function applyBookingReconcileOutcome(
+  params: Readonly<{
+    identity: string;
+    bookingId: string;
+    action: ProviderBookingAction;
+    serverStatus: ProviderBookingStatus;
+    currentDraft: BookingDraftState;
+    pendingUnknown: PendingUnknownBookingMap;
+  }>,
+): BookingReconcileTransition {
+  const {
+    identity,
+    bookingId,
+    action,
+    serverStatus,
+    currentDraft,
+    pendingUnknown,
+  } = params;
+  const outcome = reconcileUnknownMutation(serverStatus, action);
+  const statusLabel = BOOKING_STATUS_LABELS[serverStatus];
+
+  if (outcome === "source-observed") {
+    const preservedDraft: BookingDraftState = {
+      ...currentDraft,
+      identity,
+      bookingId,
+      action,
+      phase: "unknown",
+      reconcileError: null,
+    };
+    return {
+      outcome,
+      pendingUnknown: storePendingUnknownBooking(pendingUnknown, preservedDraft),
+      draft: preservedDraft,
+      feedback: {
+        bookingId,
+        tone: "warning",
+        message: formatMessage(vi.provider.bookings.unknown.sourceObserved, {
+          bookingId,
+          status: statusLabel,
+        }),
+      },
+    };
+  }
+
+  const clearedPending = clearPendingUnknownBooking(
+    pendingUnknown,
+    identity,
+    bookingId,
+  );
+  const idleDraft: BookingDraftState = {
+    identity,
+    bookingId,
+    action: null,
+    reason: "",
+    openedAtMs: null,
+    phase: "idle",
+    error: null,
+    reconcileError: null,
+  };
+
+  if (outcome === "applied") {
+    return {
+      outcome,
+      pendingUnknown: clearedPending,
+      draft: idleDraft,
+      feedback: {
+        bookingId,
+        tone: "success",
+        message: formatMessage(vi.provider.bookings.unknown.applied, {
+          bookingId,
+          status: statusLabel,
+        }),
+      },
+    };
+  }
+
+  return {
+    outcome,
+    pendingUnknown: clearedPending,
+    draft: idleDraft,
+    feedback: {
+      bookingId,
+      tone: "warning",
+      message: formatMessage(vi.provider.bookings.unknown.changedElsewhere, {
+        bookingId,
+        status: statusLabel,
+      }),
+    },
+  };
 }
 
 export const EMPTY_BOOKING_DETAIL: BookingDetailLoadState = {

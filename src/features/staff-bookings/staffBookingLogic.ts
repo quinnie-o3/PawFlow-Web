@@ -1260,12 +1260,12 @@ export function createStaffBookingsController(
     const detail = result.data;
     const outcome = reconcileStaffUnknownMutation(detail.status, action);
     batch(() => {
-      pendingUncertain = clearPendingUncertain(
-        pendingUncertain,
-        identity,
-        bookingId,
-      );
       if (outcome === "applied") {
+        pendingUncertain = clearPendingUncertain(
+          pendingUncertain,
+          identity,
+          bookingId,
+        );
         draftState = EMPTY_STAFF_DRAFT;
         feedback = {
           bookingId,
@@ -1275,26 +1275,24 @@ export function createStaffBookingsController(
             status: STAFF_STATUS_LABELS[detail.status],
           }),
         };
-      } else if (outcome === "not-applied") {
-        draftState = {
-          identity,
-          bookingId,
-          action,
-          reason,
-          openedAtMs,
-          phase: "confirming",
-          error: null,
-          reconcileError: null,
-        };
+      } else if (outcome === "source-observed") {
+        // Observation GET seeing source status under MVCC never proves the earlier
+        // mutation failed or rolled back; keep pendingUncertain & phase="unknown" locked.
+        draftState = draftFromPendingUncertain(pendingEntry);
         feedback = {
           bookingId,
           tone: "warning",
-          message: formatMessage(vi.staff.bookings.unknown.notApplied, {
+          message: formatMessage(vi.staff.bookings.unknown.sourceObserved, {
             bookingId,
             status: STAFF_STATUS_LABELS[detail.status],
           }),
         };
       } else {
+        pendingUncertain = clearPendingUncertain(
+          pendingUncertain,
+          identity,
+          bookingId,
+        );
         draftState = EMPTY_STAFF_DRAFT;
         feedback = {
           bookingId,

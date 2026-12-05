@@ -79,7 +79,7 @@ export type StaffBookingDetailState = RoleResourceState<
 
 export type StaffBookingReconcileOutcome =
   | "applied"
-  | "not-applied"
+  | "source-observed"
   | "changed-elsewhere";
 
 export type StaffForbiddenRoleState = "none" | "syncing" | "stuck";

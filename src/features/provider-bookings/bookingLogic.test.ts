@@ -12,6 +12,7 @@ import {
   EMPTY_BOOKING_DETAIL,
   EMPTY_BOOKING_DRAFT,
   EMPTY_PENDING_UNKNOWN_BOOKINGS,
+  applyBookingReconcileOutcome,
   buildReasonPayload,
   clearPendingUnknownBooking,
   createBookingDetailLoader,
@@ -150,19 +151,139 @@ test("evaluateBookingTimeNotice warns before start/end in Asia/Ho_Chi_Minh witho
   assert.equal(evaluateBookingTimeNotice(slot, "reject", beforeStart), null);
 });
 
-test("reconcileUnknownMutation distinguishes applied, not-applied, and changed-elsewhere", () => {
+test("reconcileUnknownMutation distinguishes applied, source-observed, and changed-elsewhere", () => {
   assert.equal(reconcileUnknownMutation("CONFIRMED", "confirm"), "applied");
-  assert.equal(reconcileUnknownMutation("PENDING_CONFIRMATION", "confirm"), "not-applied");
-  assert.equal(reconcileUnknownMutation("CANCELLED", "confirm"), "changed-elsewhere");
-  assert.equal(reconcileUnknownMutation("REJECTED", "confirm"), "changed-elsewhere");
+  assert.equal(
+    reconcileUnknownMutation("PENDING_CONFIRMATION", "confirm"),
+    "source-observed",
+  );
+  assert.equal(
+    reconcileUnknownMutation("CANCELLED", "confirm"),
+    "changed-elsewhere",
+  );
+  assert.equal(
+    reconcileUnknownMutation("REJECTED", "confirm"),
+    "changed-elsewhere",
+  );
+
+  assert.equal(reconcileUnknownMutation("REJECTED", "reject"), "applied");
+  assert.equal(
+    reconcileUnknownMutation("PENDING_CONFIRMATION", "reject"),
+    "source-observed",
+  );
+  assert.equal(
+    reconcileUnknownMutation("CONFIRMED", "reject"),
+    "changed-elsewhere",
+  );
 
   assert.equal(reconcileUnknownMutation("COMPLETED", "complete"), "applied");
-  assert.equal(reconcileUnknownMutation("CONFIRMED", "complete"), "not-applied");
-  assert.equal(reconcileUnknownMutation("CANCELLED", "complete"), "changed-elsewhere");
+  assert.equal(
+    reconcileUnknownMutation("CONFIRMED", "complete"),
+    "source-observed",
+  );
+  assert.equal(
+    reconcileUnknownMutation("CANCELLED", "complete"),
+    "changed-elsewhere",
+  );
 
   assert.equal(reconcileUnknownMutation("NO_SHOW", "no-show"), "applied");
-  assert.equal(reconcileUnknownMutation("CONFIRMED", "no-show"), "not-applied");
-  assert.equal(reconcileUnknownMutation("COMPLETED", "no-show"), "changed-elsewhere");
+  assert.equal(
+    reconcileUnknownMutation("CONFIRMED", "no-show"),
+    "source-observed",
+  );
+  assert.equal(
+    reconcileUnknownMutation("COMPLETED", "no-show"),
+    "changed-elsewhere",
+  );
+});
+
+test("SP01 provider bookings: source-observed keeps pendingUnknownState & phase=unknown locked, then applied on 2nd check unlocks & syncs", () => {
+  const identity = "gen-1:30:PROVIDER_OWNER";
+  const bookingId = "90071992547409951";
+  const networkError = {
+    code: "NETWORK_ERROR" as const,
+    category: "uncertain" as const,
+    outcome: "unknown" as const,
+    status: null,
+    retryAfterSeconds: null,
+    shouldReconcile: true,
+  };
+  const initialDraft = {
+    identity,
+    bookingId,
+    action: "reject" as const,
+    reason: "Hết nhân sự ca chiều",
+    openedAtMs: 1_700_000_000_000,
+    phase: "unknown" as const,
+    error: networkError,
+    reconcileError: networkError,
+  };
+  const pendingBefore = storePendingUnknownBooking(
+    EMPTY_PENDING_UNKNOWN_BOOKINGS,
+    initialDraft,
+  );
+
+  // Attempt 1: Observation GET returns PENDING_CONFIRMATION under MVCC -> source-observed keeps lock!
+  const firstCheck = applyBookingReconcileOutcome({
+    identity,
+    bookingId,
+    action: "reject",
+    serverStatus: "PENDING_CONFIRMATION",
+    currentDraft: initialDraft,
+    pendingUnknown: pendingBefore,
+  });
+  assert.equal(firstCheck.outcome, "source-observed");
+  assert.equal(firstCheck.draft.phase, "unknown");
+  assert.equal(firstCheck.draft.action, "reject");
+  assert.equal(firstCheck.draft.reason, "Hết nhân sự ca chiều");
+  assert.equal(firstCheck.draft.reconcileError, null);
+  assert.equal(firstCheck.feedback.tone, "warning");
+  assert.match(firstCheck.feedback.message, /Chờ xác nhận/);
+  assert.match(firstCheck.feedback.message, /Kiểm tra lại với máy chủ/);
+  const stillLocked = getPendingUnknownBooking(
+    firstCheck.pendingUnknown,
+    identity,
+    bookingId,
+  );
+  assert.notEqual(stillLocked, null);
+  assert.equal(stillLocked?.phase, "unknown");
+  assert.equal(stillLocked?.reason, "Hết nhân sự ca chiều");
+
+  // Attempt 2: Late commit completes (REJECTED) -> applied unlocks & clears pendingUnknownState!
+  const secondCheck = applyBookingReconcileOutcome({
+    identity,
+    bookingId,
+    action: "reject",
+    serverStatus: "REJECTED",
+    currentDraft: firstCheck.draft,
+    pendingUnknown: firstCheck.pendingUnknown,
+  });
+  assert.equal(secondCheck.outcome, "applied");
+  assert.equal(secondCheck.draft.phase, "idle");
+  assert.equal(secondCheck.draft.action, null);
+  assert.equal(secondCheck.draft.reason, "");
+  assert.equal(secondCheck.feedback.tone, "success");
+  assert.equal(
+    getPendingUnknownBooking(secondCheck.pendingUnknown, identity, bookingId),
+    null,
+  );
+
+  // Diverged / changed-elsewhere (e.g. customer cancelled) also unlocks & syncs cleanly.
+  const diverged = applyBookingReconcileOutcome({
+    identity,
+    bookingId,
+    action: "reject",
+    serverStatus: "CANCELLED",
+    currentDraft: firstCheck.draft,
+    pendingUnknown: firstCheck.pendingUnknown,
+  });
+  assert.equal(diverged.outcome, "changed-elsewhere");
+  assert.equal(diverged.draft.phase, "idle");
+  assert.equal(diverged.feedback.tone, "warning");
+  assert.equal(
+    getPendingUnknownBooking(diverged.pendingUnknown, identity, bookingId),
+    null,
+  );
 });
 
 test("buildReasonPayload trims optional reason and omits blank-only input", () => {
