@@ -14,10 +14,10 @@ export default function LoginSidePanel() {
       <p className="relative z-[1] mt-[16px] max-w-[320px] text-[14px] leading-[18px]">{vi.auth.login.introduction.description}</p>
 
       <div aria-hidden="true" className="absolute left-1/2 top-[170px] h-[540px] w-[540px] -translate-x-1/2">
-        <Image src="/bg-shadow.png" alt="" fill priority sizes="540px" className="object-contain" />
+        <Image src="/bg-shadow.png" alt="" fill preload sizes="540px" className="object-contain" />
       </div>
       <div aria-hidden="true" className="absolute left-1/2 top-[168px] h-[546px] w-[418px] -translate-x-1/2">
-        <Image src="/login-theme.png" alt="" fill priority sizes="418px" className="object-cover" />
+        <Image src="/login-theme.png" alt="" fill preload sizes="418px" className="object-cover" />
       </div>
 
       <div className="absolute bottom-[26px] left-1/2 z-[2] w-[calc(100%-80px)] max-w-[510px] -translate-x-1/2 rounded-[10px] bg-[rgb(37_37_37_/_30%)] p-5 backdrop-blur-[33px]">
