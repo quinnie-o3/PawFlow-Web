@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
+import { vi } from "../../lib/locale";
 import type {
   ProviderAvailabilitySlot,
   ProviderService,
@@ -34,7 +35,9 @@ import {
   isSlotBookableUnderSchedule,
   keepSlotCreateNoCandidateObserved,
   keepSlotUncertainOnLifecycleLock,
+  keepSlotUncertainOnSourceObserved,
   keepWorkingHoursUncertainOnLifecycleLock,
+  keepWorkingHoursUncertainOnObserved,
   localDate,
   openCreateSlotDialogSession,
   openEditSlotDialogSession,
@@ -415,7 +418,7 @@ test("Working-hour unknown reconciliation handles create, update, deactivate, no
       WORKING_HOURS,
       "APPROVED",
     ).outcome,
-    "not-created",
+    "no-candidate-observed",
   );
 
   const deactivatedList = applyLocalWorkingHourMutation(WORKING_HOURS, {
@@ -425,6 +428,19 @@ test("Working-hour unknown reconciliation handles create, update, deactivate, no
   assert.equal(
     reconcileWorkingHourDeactivate("201", deactivatedList, "APPROVED").outcome,
     "saved",
+  );
+  assert.equal(
+    reconcileWorkingHourDeactivate("201", WORKING_HOURS, "APPROVED").outcome,
+    "source-observed",
+  );
+  assert.equal(
+    reconcileWorkingHourUpdate(
+      "201",
+      { endTime: "11:30" },
+      WORKING_HOURS,
+      "APPROVED",
+    ).outcome,
+    "source-observed",
   );
   assert.equal(
     reconcileWorkingHourUpdate("999", { isActive: true }, WORKING_HOURS).outcome,
@@ -742,6 +758,18 @@ test("Slot unknown reconciliation and local fallback merge preserve service meta
   assert.equal(
     reconcileSlotCancel("301", cancelledList, "APPROVED").outcome,
     "saved",
+  );
+  assert.equal(
+    reconcileSlotCancel("301", SLOTS, "APPROVED").outcome,
+    "source-observed",
+  );
+  assert.equal(
+    reconcileSlotUpdate("301", { capacity: 5 }, SLOTS, "APPROVED").outcome,
+    "source-observed",
+  );
+  assert.equal(
+    reconcileSlotUpdate("301", { status: "CLOSED" }, SLOTS, "SUSPENDED").outcome,
+    "forbidden-lifecycle",
   );
   assert.equal(
     reconcileSlotUpdate("999", { capacity: 5 }, SLOTS, "APPROVED").outcome,
@@ -1258,5 +1286,371 @@ test("SP02 availability slot create: uncertain -> no-candidate-observed keeps lo
     if (secondReconcile.outcome === "created") {
       assert.equal(secondReconcile.item.id, "400");
     }
+  }
+});
+
+test("Working hours create/update/reactivate/deactivate keep lock & reconcileNote on no-candidate-observed / source-observed until late commit", () => {
+  const identity = "gen-1:30:PROVIDER_OWNER";
+  const preSubmitIds = WORKING_HOURS.map((h) => h.id);
+  const weeklyLocale = vi.provider.availability.weekly;
+
+  // 1) Working-hour CREATE: unknown -> no-candidate-observed keeps preSubmitIds/expected & lock -> created on 2nd check.
+  const createDraft = { dayOfWeek: 2 as const, startTime: "08:30", endTime: "12:00" };
+  const createExpected = {
+    dayOfWeek: 2 as const,
+    startTime: "08:30",
+    endTime: "12:00",
+    isActive: true as const,
+  };
+  const createUncertain = enterWorkingHoursUncertainSession(
+    openWorkingHoursDialogSession(INITIAL_WORKING_HOURS_SESSION, identity),
+    {
+      attemptIdentity: identity,
+      mode: "create",
+      editingId: null,
+      draft: createDraft,
+      uncertain: { kind: "create", preSubmitIds, expected: createExpected },
+      error: UNKNOWN_AVAILABILITY_ERROR,
+    },
+  );
+  const createReconciling = {
+    ...createUncertain,
+    dialog: createUncertain.dialog
+      ? { ...createUncertain.dialog, reconciling: true }
+      : null,
+  };
+  assert.equal(
+    reconcileWorkingHourCreate(createExpected, preSubmitIds, WORKING_HOURS, "APPROVED")
+      .outcome,
+    "no-candidate-observed",
+  );
+  const afterCreateCheck1 = keepWorkingHoursUncertainOnObserved(
+    createReconciling,
+    identity,
+    weeklyLocale.reconcileNoCandidateObserved,
+  );
+  assert.equal(afterCreateCheck1.dialogOpen, true);
+  assert.notEqual(afterCreateCheck1.pendingUncertain, null);
+  assert.notEqual(afterCreateCheck1.dialog?.uncertain, null);
+  assert.equal(afterCreateCheck1.dialog?.reconciling, false);
+  assert.equal(afterCreateCheck1.dialog?.error, null);
+  assert.equal(
+    afterCreateCheck1.dialog?.reconcileNote,
+    weeklyLocale.reconcileNoCandidateObserved,
+  );
+  assert.equal(
+    afterCreateCheck1.pendingUncertain?.reconcileNote,
+    weeklyLocale.reconcileNoCandidateObserved,
+  );
+  assert.equal(afterCreateCheck1.pendingUncertain?.uncertain.kind, "create");
+  if (afterCreateCheck1.pendingUncertain?.uncertain.kind === "create") {
+    assert.deepEqual(
+      afterCreateCheck1.pendingUncertain.uncertain.preSubmitIds,
+      preSubmitIds,
+    );
+    assert.deepEqual(
+      afterCreateCheck1.pendingUncertain.uncertain.expected,
+      createExpected,
+    );
+  }
+  // Closing dialog keeps reconcileNote for the outside banner; reopening restores lock & note.
+  const closedCreate = closeWorkingHoursDialogSession(afterCreateCheck1);
+  assert.equal(closedCreate.dialogOpen, false);
+  assert.equal(
+    closedCreate.pendingUncertain?.reconcileNote,
+    weeklyLocale.reconcileNoCandidateObserved,
+  );
+  const reopenedCreate = reopenPendingWorkingHoursSession(closedCreate, identity);
+  assert.equal(reopenedCreate.dialogOpen, true);
+  assert.equal(reopenedCreate.dialog?.uncertain?.kind, "create");
+  assert.equal(
+    reopenedCreate.dialog?.reconcileNote,
+    weeklyLocale.reconcileNoCandidateObserved,
+  );
+  // Late INSERT commits -> check #2 observes new working hour outside preSubmitIds -> "created".
+  const lateCreatedHour: ProviderWorkingHour = {
+    id: "298",
+    providerId: "10",
+    dayOfWeek: 2,
+    startTime: "08:30:00",
+    endTime: "12:00:00",
+    isActive: true,
+    createdAt: "2026-10-15T04:00:00.000Z",
+    updatedAt: "2026-10-15T04:00:00.000Z",
+  };
+  const createSpec = reopenedCreate.pendingUncertain!.uncertain;
+  assert.equal(createSpec.kind, "create");
+  if (createSpec.kind === "create") {
+    const createCheck2 = reconcileWorkingHourCreate(
+      createSpec.expected,
+      createSpec.preSubmitIds,
+      [...WORKING_HOURS, lateCreatedHour],
+      "APPROVED",
+    );
+    assert.equal(createCheck2.outcome, "created");
+    if (createCheck2.outcome === "created") {
+      assert.equal(createCheck2.item.id, "298");
+    }
+  }
+
+  // 2) Working-hour UPDATE & REACTIVATE: unknown -> source-observed keeps lock -> saved on 2nd check.
+  const updateUncertain = enterWorkingHoursUncertainSession(
+    openWorkingHoursDialogSession(INITIAL_WORKING_HOURS_SESSION, identity),
+    {
+      attemptIdentity: identity,
+      mode: "edit",
+      editingId: "201",
+      draft: { dayOfWeek: 4, startTime: "08:00", endTime: "11:30" },
+      uncertain: {
+        kind: "update",
+        workingHourId: "201",
+        expected: { endTime: "11:30" },
+      },
+      error: UNKNOWN_AVAILABILITY_ERROR,
+    },
+  );
+  assert.equal(
+    reconcileWorkingHourUpdate("201", { endTime: "11:30" }, WORKING_HOURS, "APPROVED")
+      .outcome,
+    "source-observed",
+  );
+  const afterUpdateCheck1 = keepWorkingHoursUncertainOnObserved(
+    {
+      ...updateUncertain,
+      dialog: updateUncertain.dialog
+        ? { ...updateUncertain.dialog, reconciling: true }
+        : null,
+    },
+    identity,
+    weeklyLocale.reconcileUpdateSourceObserved,
+  );
+  assert.equal(afterUpdateCheck1.dialogOpen, true);
+  assert.equal(afterUpdateCheck1.pendingUncertain?.uncertain.kind, "update");
+  assert.equal(afterUpdateCheck1.dialog?.uncertain?.kind, "update");
+  assert.equal(afterUpdateCheck1.dialog?.reconciling, false);
+  assert.equal(
+    afterUpdateCheck1.pendingUncertain?.reconcileNote,
+    weeklyLocale.reconcileUpdateSourceObserved,
+  );
+  const updatedHours = WORKING_HOURS.map((item) =>
+    item.id === "201" ? { ...item, endTime: "11:30:00" } : item,
+  );
+  assert.equal(
+    reconcileWorkingHourUpdate("201", { endTime: "11:30" }, updatedHours, "APPROVED")
+      .outcome,
+    "saved",
+  );
+
+  // Reactivate source-observed -> saved.
+  assert.equal(
+    reconcileWorkingHourUpdate("204", { isActive: true }, WORKING_HOURS, "APPROVED")
+      .outcome,
+    "source-observed",
+  );
+  const reactivatedHours = WORKING_HOURS.map((item) =>
+    item.id === "204" ? { ...item, isActive: true } : item,
+  );
+  assert.equal(
+    reconcileWorkingHourUpdate("204", { isActive: true }, reactivatedHours, "APPROVED")
+      .outcome,
+    "saved",
+  );
+
+  // 3) Working-hour DEACTIVATE from closed banner: source-observed keeps dialog closed & banner locked with note -> saved on 2nd check.
+  const deactivateClosed = closeWorkingHoursDialogSession(
+    enterWorkingHoursUncertainSession(
+      openWorkingHoursDialogSession(INITIAL_WORKING_HOURS_SESSION, identity),
+      {
+        attemptIdentity: identity,
+        mode: "create",
+        editingId: null,
+        draft: workingHourToDraft(null, 4),
+        uncertain: { kind: "deactivate", workingHourId: "201" },
+        error: UNKNOWN_AVAILABILITY_ERROR,
+      },
+    ),
+  );
+  assert.equal(
+    reconcileWorkingHourDeactivate("201", WORKING_HOURS, "APPROVED").outcome,
+    "source-observed",
+  );
+  const afterDeactivateCheck1 = keepWorkingHoursUncertainOnObserved(
+    deactivateClosed,
+    identity,
+    weeklyLocale.reconcileDeactivateSourceObserved,
+  );
+  assert.equal(afterDeactivateCheck1.dialogOpen, false);
+  assert.equal(afterDeactivateCheck1.pendingUncertain?.uncertain.kind, "deactivate");
+  assert.equal(
+    afterDeactivateCheck1.pendingUncertain?.reconcileNote,
+    weeklyLocale.reconcileDeactivateSourceObserved,
+  );
+  assert.equal(afterDeactivateCheck1.dialog?.uncertain?.kind, "deactivate");
+  assert.equal(afterDeactivateCheck1.dialog?.reconciling, false);
+
+  const deactivatedHours = applyLocalWorkingHourMutation(WORKING_HOURS, {
+    kind: "deactivate",
+    workingHourId: "201",
+  });
+  assert.equal(
+    reconcileWorkingHourDeactivate("201", deactivatedHours, "APPROVED").outcome,
+    "saved",
+  );
+});
+
+test("Availability slot update/status/cancel keep lock & reconcileNote on source-observed until late commit", () => {
+  const identity = "gen-1:30:PROVIDER_OWNER";
+  const slotLocale = vi.provider.availability.slot;
+  const targetSlot = SLOTS[0]; // id=301, capacity=3, status=OPEN
+
+  // 1) Slot UPDATE (capacity 3 -> 5): unknown -> source-observed keeps lock across close/reopen -> saved on 2nd check.
+  const editDraft = { ...slotToDraft(targetSlot), capacity: "5" };
+  const updateSession = enterSlotUncertainSession(
+    openEditSlotDialogSession(INITIAL_SLOT_DIALOG_SESSION, identity, targetSlot),
+    {
+      attemptIdentity: identity,
+      mode: "edit",
+      slotId: targetSlot.id,
+      draft: editDraft,
+      autoEndTime: false,
+      confirmAction: null,
+      uncertain: {
+        kind: "update",
+        slotId: targetSlot.id,
+        expected: { capacity: 5 },
+      },
+      error: UNKNOWN_AVAILABILITY_ERROR,
+    },
+  );
+  assert.equal(
+    reconcileSlotUpdate(targetSlot.id, { capacity: 5 }, SLOTS, "APPROVED").outcome,
+    "source-observed",
+  );
+  const afterUpdateCheck1 = keepSlotUncertainOnSourceObserved(
+    {
+      ...updateSession,
+      editor: updateSession.editor
+        ? { ...updateSession.editor, reconciling: true }
+        : null,
+    },
+    identity,
+    slotLocale.reconcileUpdateSourceObserved,
+  );
+  assert.equal(afterUpdateCheck1.dialogOpen, true);
+  assert.equal(afterUpdateCheck1.pendingUncertain?.uncertain.kind, "update");
+  assert.equal(afterUpdateCheck1.editor?.uncertain?.kind, "update");
+  assert.equal(afterUpdateCheck1.editor?.reconciling, false);
+  assert.equal(afterUpdateCheck1.editor?.saveError, null);
+  assert.equal(afterUpdateCheck1.editor?.statusError, null);
+  assert.equal(
+    afterUpdateCheck1.editor?.reconcileNote,
+    slotLocale.reconcileUpdateSourceObserved,
+  );
+  assert.equal(
+    afterUpdateCheck1.pendingUncertain?.reconcileNote,
+    slotLocale.reconcileUpdateSourceObserved,
+  );
+  const closedUpdate = closeSlotDialogSession(afterUpdateCheck1);
+  assert.equal(closedUpdate.dialogOpen, false);
+  assert.equal(
+    closedUpdate.pendingUncertain?.reconcileNote,
+    slotLocale.reconcileUpdateSourceObserved,
+  );
+  const reopenedUpdate = reopenPendingSlotSession(closedUpdate, identity);
+  assert.equal(reopenedUpdate.dialogOpen, true);
+  assert.equal(reopenedUpdate.editor?.uncertain?.kind, "update");
+  assert.equal(
+    reopenedUpdate.editor?.reconcileNote,
+    slotLocale.reconcileUpdateSourceObserved,
+  );
+
+  const updatedSlots = SLOTS.map((item) =>
+    item.id === targetSlot.id ? { ...item, capacity: 5 } : item,
+  );
+  assert.equal(
+    reconcileSlotUpdate(targetSlot.id, { capacity: 5 }, updatedSlots, "APPROVED")
+      .outcome,
+    "saved",
+  );
+
+  // 2) Slot STATUS (OPEN -> CLOSED) and CANCEL (DELETE): source-observed keeps confirmAction & lock -> saved on 2nd check.
+  const cancelSession = enterSlotUncertainSession(
+    openEditSlotDialogSession(INITIAL_SLOT_DIALOG_SESSION, identity, targetSlot),
+    {
+      attemptIdentity: identity,
+      mode: "edit",
+      slotId: targetSlot.id,
+      draft: slotToDraft(targetSlot),
+      autoEndTime: false,
+      confirmAction: "cancel",
+      uncertain: { kind: "cancel", slotId: targetSlot.id },
+      error: UNKNOWN_AVAILABILITY_ERROR,
+    },
+  );
+  assert.equal(
+    reconcileSlotCancel(targetSlot.id, SLOTS, "APPROVED").outcome,
+    "source-observed",
+  );
+  const afterCancelCheck1 = keepSlotUncertainOnSourceObserved(
+    {
+      ...cancelSession,
+      editor: cancelSession.editor
+        ? { ...cancelSession.editor, reconciling: true }
+        : null,
+    },
+    identity,
+    slotLocale.reconcileCancelSourceObserved,
+  );
+  assert.equal(afterCancelCheck1.pendingUncertain?.uncertain.kind, "cancel");
+  assert.equal(afterCancelCheck1.pendingUncertain?.confirmAction, "cancel");
+  assert.equal(afterCancelCheck1.editor?.uncertain?.kind, "cancel");
+  assert.equal(afterCancelCheck1.editor?.reconciling, false);
+  assert.equal(afterCancelCheck1.editor?.statusError, null);
+  assert.equal(
+    afterCancelCheck1.editor?.reconcileNote,
+    slotLocale.reconcileCancelSourceObserved,
+  );
+
+  const cancelledSlots = applyLocalSlotMutation(
+    SLOTS,
+    { kind: "cancel", slotId: targetSlot.id },
+    SERVICES,
+  );
+  assert.equal(
+    reconcileSlotCancel(targetSlot.id, cancelledSlots, "APPROVED").outcome,
+    "saved",
+  );
+
+  // Status OPEN -> CLOSED check.
+  assert.equal(
+    reconcileSlotUpdate(targetSlot.id, { status: "CLOSED" }, SLOTS, "APPROVED")
+      .outcome,
+    "source-observed",
+  );
+  const closedSlots = SLOTS.map((item) =>
+    item.id === targetSlot.id ? { ...item, status: "CLOSED" as const } : item,
+  );
+  assert.equal(
+    reconcileSlotUpdate(
+      targetSlot.id,
+      { status: "CLOSED" },
+      closedSlots,
+      "APPROVED",
+    ).outcome,
+    "saved",
+  );
+
+  // Locale strings are non-empty and never tell the user to immediately re-submit.
+  for (const note of [
+    vi.provider.availability.weekly.reconcileNoCandidateObserved,
+    vi.provider.availability.weekly.reconcileUpdateSourceObserved,
+    vi.provider.availability.weekly.reconcileDeactivateSourceObserved,
+    slotLocale.reconcileNoCandidateObserved,
+    slotLocale.reconcileUpdateSourceObserved,
+    slotLocale.reconcileStatusSourceObserved,
+    slotLocale.reconcileCancelSourceObserved,
+  ]) {
+    assert.ok(note.trim().length > 0);
+    assert.doesNotMatch(note, /gửi lại|thử tắt lại|thử thao tác lại/i);
   }
 });

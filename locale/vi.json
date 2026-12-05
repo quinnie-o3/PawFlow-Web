@@ -550,9 +550,9 @@
         "reconciling": "Đang kiểm tra…",
         "reviewRequest": "Xem lại yêu cầu",
         "pendingBannerTitle": "Có thay đổi giờ hoạt động chưa xác nhận được kết quả",
-        "reconcileNotCreated": "Đã đối soát với máy chủ: ca làm việc mới chưa được tạo. Bạn có thể bấm Lưu để thử gửi lại.",
-        "reconcileNotSaved": "Đã đối soát với máy chủ: thay đổi ca làm việc chưa được lưu. Bạn có thể kiểm tra lại và gửi lại.",
-        "reconcileNotDeactivated": "Đã đối soát với máy chủ: ca làm việc vẫn đang bật. Bạn có thể thử tắt lại."
+        "reconcileNoCandidateObserved": "Chưa ghi nhận ca làm việc mới trên máy chủ sau lần kiểm tra vừa rồi. Yêu cầu tạo trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa biểu mẫu; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát để tránh tạo trùng hoặc lệch lịch.",
+        "reconcileUpdateSourceObserved": "Máy chủ hiện chưa ghi nhận thay đổi mới của ca làm việc. Yêu cầu cập nhật trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát để tránh thao tác chồng chéo.",
+        "reconcileDeactivateSourceObserved": "Máy chủ hiện vẫn ghi nhận ca làm việc ở trạng thái đang bật. Yêu cầu tắt ca trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát."
       },
       "exceptions": {
         "title": "Ngày ngoại lệ / Nghỉ lễ",
@@ -658,8 +658,9 @@
         "reviewRequest": "Xem lại yêu cầu",
         "pendingBannerTitle": "Có thay đổi khung giờ khả dụng chưa xác nhận được kết quả",
         "reconcileNoCandidateObserved": "Chưa ghi nhận khung giờ mới trên máy chủ sau lần kiểm tra vừa rồi. Yêu cầu tạo trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa biểu mẫu; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát để tránh tạo trùng hoặc lệch khung giờ.",
-        "reconcileNotSaved": "Đã đối soát với máy chủ: thay đổi khung giờ chưa được lưu. Bạn có thể kiểm tra và gửi lại.",
-        "reconcileStatusNotSaved": "Đã đối soát với máy chủ: trạng thái khung giờ chưa thay đổi. Bạn có thể thử thao tác lại."
+        "reconcileUpdateSourceObserved": "Máy chủ hiện chưa ghi nhận thay đổi mới của khung giờ. Yêu cầu cập nhật trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa biểu mẫu; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát để tránh thao tác chồng chéo.",
+        "reconcileStatusSourceObserved": "Máy chủ hiện chưa ghi nhận thay đổi trạng thái của khung giờ. Yêu cầu trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát.",
+        "reconcileCancelSourceObserved": "Máy chủ hiện chưa ghi nhận khung giờ chuyển sang trạng thái Đã hủy. Yêu cầu hủy trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát."
       },
       "slots": {
         "title": "Quản lý tất cả khung giờ",
@@ -3072,7 +3073,7 @@
       "cancelReconcileAction": "Kiểm tra lại trạng thái",
       "cancelReconciling": "Đang kiểm tra trạng thái…",
       "cancelReviewRequest": "Xem lại yêu cầu",
-      "cancelReconcileStillOpen": "Đã kiểm tra máy chủ: lịch hẹn vẫn chưa bị hủy. Lý do bạn nhập vẫn được giữ; bạn có thể gửi lại yêu cầu hủy.",
+      "cancelReconcileSourceObserved": "Máy chủ hiện vẫn ghi nhận lịch hẹn ở trạng thái {status}. Yêu cầu hủy trước đó vẫn có thể đang hoàn tất nên hệ thống tiếp tục giữ khóa và bảo toàn lý do bạn đã nhập; vui lòng bấm \"Kiểm tra lại trạng thái\" sau giây lát.",
       "cancelCloseAndRefresh": "Đóng và tải lại chi tiết",
       "errors": {
         "CUSTOMER_REQUIRED": "Chỉ tài khoản khách hàng mới có thể đặt lịch.",

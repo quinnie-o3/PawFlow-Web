@@ -7,7 +7,11 @@ import {
   type LiveCustomerBooking,
   type LiveCustomerBookingDetail,
 } from "./liveApi";
-import type { LiveBookingActor } from "./liveSubmission";
+import {
+  closeCancelDialogSession,
+  shouldRestoreUnknownCancelOnOpen,
+  type LiveBookingActor,
+} from "./liveSubmission";
 import {
   beginCancelReconcile,
   beginCancelSubmit,
@@ -345,7 +349,7 @@ test("unknown cancel outcome preserves reason, blocks direct re-POST, and reconc
   assert.equal(cancelledRes.state.phase, "succeeded");
   assert.equal(cancelledRes.state.viaReconcile, true);
 
-  // Branch C: server still PENDING_CONFIRMATION before start -> reopens confirming with draft preserved.
+  // Branch C: server still PENDING_CONFIRMATION -> source-observed keeps unknown locked & preserves reason/metadata.
   const rec3 = beginCancelReconcile(unknownState, CUSTOMER_A, 14, now + 1000);
   assert.equal(rec3.ok, true);
   const stillOpenRes = settleCancelReconcile(
@@ -358,48 +362,211 @@ test("unknown cancel outcome preserves reason, blocks direct re-POST, and reconc
     },
     now + 1100,
   );
-  assert.equal(stillOpenRes.resolution, "still-cancellable");
-  assert.equal(stillOpenRes.state.phase, "confirming");
-  assert.equal(stillOpenRes.state.reason, "Bé bị ốm");
-  // Now safe to submit cancel again.
-  const safeResubmit = beginCancelSubmit(
+  assert.equal(stillOpenRes.resolution, "source-observed");
+  assert.equal(stillOpenRes.state.phase, "unknown");
+  if (stillOpenRes.state.phase === "unknown") {
+    assert.equal(stillOpenRes.state.bookingId, booking.id);
+    assert.equal(stillOpenRes.state.identity, "gen-a:101:CUSTOMER");
+    assert.equal(stillOpenRes.state.reason, "Bé bị ốm");
+    assert.deepEqual(stillOpenRes.state.error, networkUnknown);
+    assert.equal(stillOpenRes.state.failedAt, now);
+    assert.equal(stillOpenRes.state.cooldownUntil, null);
+    assert.equal(stillOpenRes.state.reconcileError, null);
+    assert.equal(
+      stillOpenRes.state.reconcileNote,
+      formatMessage(vi.booking.live.cancelReconcileSourceObserved, {
+        status: vi.booking.statuses.PENDING_CONFIRMATION,
+      }),
+    );
+  }
+  assert.equal(isCancelInFlight(stillOpenRes.state), false);
+  // Direct re-POST and reason edits remain strictly blocked while locked in unknown.
+  const blockedResubmit = beginCancelSubmit(
     stillOpenRes.state,
     CUSTOMER_A,
     booking,
     15,
     now + 1200,
   );
-  assert.equal(safeResubmit.ok, true);
-  assert.deepEqual(safeResubmit.input, { reason: "Bé bị ốm" });
-
-  // Branch D: server moved to COMPLETED (or past start time) -> closes cancel flow cleanly.
-  const rec4 = beginCancelReconcile(unknownState, CUSTOMER_A, 16, now + 1000);
-  assert.equal(rec4.ok, true);
-  const completedRes = settleCancelReconcile(
-    rec4.state,
-    16,
-    "gen-a:101:CUSTOMER",
-    { kind: "detail", detail: bookingDetailFixture({ status: "COMPLETED" }) },
-    now + 1100,
+  assert.equal(blockedResubmit.ok, false);
+  assert.equal(blockedResubmit.reason, "BLOCKED");
+  assert.equal(
+    updateCancelReason(stillOpenRes.state, "Đổi lý do khác"),
+    stillOpenRes.state,
   );
-  assert.equal(completedRes.resolution, "no-longer-cancellable");
-  assert.equal(completedRes.reasonCode, "CANCEL_STATUS");
-  assert.equal(completedRes.state.phase, "idle");
+  // Closing and reopening dialog after source-observed keeps phase="unknown", reason, and reconcileNote.
+  const closedAfterSource = closeCancelDialogSession({
+    dialogOpen: true,
+    cancelState: stillOpenRes.state,
+  });
+  assert.equal(closedAfterSource.dialogOpen, false);
+  assert.equal(closedAfterSource.cancelState.phase, "unknown");
+  if (closedAfterSource.cancelState.phase === "unknown") {
+    assert.equal(closedAfterSource.cancelState.reason, "Bé bị ốm");
+    assert.equal(
+      closedAfterSource.cancelState.reconcileNote,
+      formatMessage(vi.booking.live.cancelReconcileSourceObserved, {
+        status: vi.booking.statuses.PENDING_CONFIRMATION,
+      }),
+    );
+  }
+  assert.equal(
+    shouldRestoreUnknownCancelOnOpen(
+      closedAfterSource.cancelState,
+      "gen-a:101:CUSTOMER",
+      booking.id,
+    ),
+    true,
+  );
 
-  // Branch E: server still CONFIRMED, but appointment time has now passed -> closes cancel flow with CANCEL_TIME.
-  const rec5 = beginCancelReconcile(unknownState, CUSTOMER_A, 17, now + 1000);
+  // Follow-up check #2 after late DB commit -> settles cleanly to cancelled.
+  const rec3Second = beginCancelReconcile(
+    stillOpenRes.state,
+    CUSTOMER_A,
+    15,
+    now + 1300,
+  );
+  assert.equal(rec3Second.ok, true);
+  const lateCommittedRes = settleCancelReconcile(
+    rec3Second.state,
+    15,
+    "gen-a:101:CUSTOMER",
+    { kind: "detail", detail: bookingDetailFixture({ status: "CANCELLED" }) },
+    now + 1400,
+  );
+  assert.equal(lateCommittedRes.resolution, "cancelled");
+  assert.equal(lateCommittedRes.state.phase, "succeeded");
+  if (lateCommittedRes.state.phase === "succeeded") {
+    assert.equal(lateCommittedRes.state.viaReconcile, true);
+  }
+
+  // Branch D: terminal non-cancellable statuses (REJECTED, COMPLETED, NO_SHOW) -> closes cancel flow cleanly.
+  for (const [idx, terminalStatus] of (
+    ["REJECTED", "COMPLETED", "NO_SHOW"] as const
+  ).entries()) {
+    const reqId = 16 + idx;
+    const recTerminal = beginCancelReconcile(
+      unknownState,
+      CUSTOMER_A,
+      reqId,
+      now + 1000,
+    );
+    assert.equal(recTerminal.ok, true);
+    const terminalRes = settleCancelReconcile(
+      recTerminal.state,
+      reqId,
+      "gen-a:101:CUSTOMER",
+      {
+        kind: "detail",
+        detail: bookingDetailFixture({ status: terminalStatus }),
+      },
+      now + 1100,
+    );
+    assert.equal(terminalRes.resolution, "no-longer-cancellable");
+    if (terminalRes.resolution === "no-longer-cancellable") {
+      assert.equal(terminalRes.reasonCode, "CANCEL_STATUS");
+    }
+    assert.equal(terminalRes.state.phase, "idle");
+  }
+
+  // Branch E: server still CONFIRMED even when client clock has reached/passed slotStartMs ->
+  // stays locked in unknown ("source-observed") because BE captured scheduling clock before DB lock wait.
+  const rec5 = beginCancelReconcile(unknownState, CUSTOMER_A, 20, now + 1000);
   assert.equal(rec5.ok, true);
   const lateTime = Date.parse("2026-11-05T09:00:00+07:00");
   const pastStartRes = settleCancelReconcile(
     rec5.state,
-    17,
+    20,
     "gen-a:101:CUSTOMER",
     { kind: "detail", detail: bookingDetailFixture({ status: "CONFIRMED" }) },
     lateTime,
   );
-  assert.equal(pastStartRes.resolution, "no-longer-cancellable");
-  assert.equal(pastStartRes.reasonCode, "CANCEL_TIME");
-  assert.equal(pastStartRes.state.phase, "idle");
+  assert.equal(pastStartRes.resolution, "source-observed");
+  assert.equal(pastStartRes.state.phase, "unknown");
+  if (pastStartRes.state.phase === "unknown") {
+    assert.equal(pastStartRes.state.bookingId, booking.id);
+    assert.equal(pastStartRes.state.reason, "Bé bị ốm");
+    assert.equal(pastStartRes.state.failedAt, now);
+    assert.equal(
+      pastStartRes.state.reconcileNote,
+      formatMessage(vi.booking.live.cancelReconcileSourceObserved, {
+        status: vi.booking.statuses.CONFIRMED,
+      }),
+    );
+  }
+  // Subsequent check #2 after late commit past slotStartMs still transitions to cancelled.
+  const rec5Second = beginCancelReconcile(
+    pastStartRes.state,
+    CUSTOMER_A,
+    21,
+    lateTime + 60_000,
+  );
+  assert.equal(rec5Second.ok, true);
+  const latePastStartCancelled = settleCancelReconcile(
+    rec5Second.state,
+    21,
+    "gen-a:101:CUSTOMER",
+    { kind: "detail", detail: bookingDetailFixture({ status: "CANCELLED" }) },
+    lateTime + 61_000,
+  );
+  assert.equal(latePastStartCancelled.resolution, "cancelled");
+  assert.equal(latePastStartCancelled.state.phase, "succeeded");
+
+  // Branch F: transient 503 during reconcile stays unknown and clears stale reconcileNote.
+  const rec503 = beginCancelReconcile(
+    pastStartRes.state,
+    CUSTOMER_A,
+    22,
+    lateTime + 2000,
+  );
+  assert.equal(rec503.ok, true);
+  const serverErr = toLiveCancelError(
+    classifyBookingError(new ApiError("http", 503, "SERVER_ERROR"), "get-booking"),
+  );
+  const res503 = settleCancelReconcile(
+    rec503.state,
+    22,
+    "gen-a:101:CUSTOMER",
+    { kind: "error", error: serverErr, failedAt: lateTime + 2500 },
+    lateTime + 2500,
+  );
+  assert.equal(res503.resolution, "reconcile-failed");
+  assert.equal(res503.state.phase, "unknown");
+  if (res503.state.phase === "unknown") {
+    assert.equal(res503.state.reconcileError?.code, "SERVER_ERROR");
+    assert.equal(res503.state.reconcileNote, null);
+    assert.equal(res503.state.reason, "Bé bị ốm");
+  }
+
+  // Branch G: terminal errors (404, 401, 403) during reconcile settle cleanly to idle.
+  for (const [idx, [status, code]] of (
+    [
+      [404, "BOOKING_NOT_FOUND"],
+      [401, "SESSION_ENDED"],
+      [403, "CUSTOMER_REQUIRED"],
+    ] as const
+  ).entries()) {
+    const reqId = 30 + idx;
+    const recTermErr = beginCancelReconcile(
+      unknownState,
+      CUSTOMER_A,
+      reqId,
+      now + 2000,
+    );
+    assert.equal(recTermErr.ok, true);
+    const termErr = toLiveCancelError(
+      classifyBookingError(new ApiError("http", status, code), "get-booking"),
+    );
+    const termErrRes = settleCancelReconcile(
+      recTermErr.state,
+      reqId,
+      "gen-a:101:CUSTOMER",
+      { kind: "error", error: termErr, failedAt: now + 2100 },
+      now + 2100,
+    );
+    assert.equal(termErrRes.resolution, "terminal-error");
+    assert.equal(termErrRes.state.phase, "idle");
+  }
 });
 
 test("409 CANCEL_TIME and 409 CANCEL_STATUS refresh sync reflects cancelled-in-other-tab and non-cancellable states", () => {
@@ -714,7 +881,7 @@ test("formatVietnamAppointment, formatVietnamDateTime, and booking.live locale k
     t.cancelUnknownDescription,
     t.cancelReconcileAction,
     t.cancelReconciling,
-    t.cancelReconcileStillOpen,
+    t.cancelReconcileSourceObserved,
     t.cancelCloseAndRefresh,
   ]) {
     assert.equal(typeof value, "string");
@@ -729,4 +896,9 @@ test("formatVietnamAppointment, formatVietnamDateTime, and booking.live locale k
     formatMessage(t.cancelSyncedNotCancellable, { status: "Hoàn thành" }),
     "Trạng thái lịch hẹn trên máy chủ đã thay đổi (Hoàn thành) nên không thể hủy nữa.",
   );
+  const sourceObservedMsg = formatMessage(t.cancelReconcileSourceObserved, {
+    status: "Chờ xác nhận",
+  });
+  assert.match(sourceObservedMsg, /Chờ xác nhận/);
+  assert.doesNotMatch(sourceObservedMsg, /có thể gửi lại/i);
 });

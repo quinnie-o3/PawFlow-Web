@@ -46,7 +46,9 @@ import {
   groupWorkingHoursByDay,
   keepSlotCreateNoCandidateObserved,
   keepSlotUncertainOnLifecycleLock,
+  keepSlotUncertainOnSourceObserved,
   keepWorkingHoursUncertainOnLifecycleLock,
+  keepWorkingHoursUncertainOnObserved,
   localDate,
   openCreateSlotDialogSession,
   openEditSlotDialogSession,
@@ -512,7 +514,9 @@ export default function ProviderAvailabilityPage() {
   function handleCancelEditWorkingHour() {
     if (submittingRef.current) return;
     setWorkingSession((current) =>
-      current.dialog
+      current.dialog &&
+      current.dialog.uncertain === null &&
+      current.pendingUncertain === null
         ? {
             ...current,
             dialog: {
@@ -1461,11 +1465,20 @@ export default function ProviderAvailabilityPage() {
           pendingUncertain:
             current.pendingUncertain &&
             current.pendingUncertain.identity === attemptIdentity
-              ? { ...current.pendingUncertain, error: hoursRes.error }
+              ? {
+                  ...current.pendingUncertain,
+                  error: hoursRes.error,
+                  reconcileNote: null,
+                }
               : current.pendingUncertain,
           dialog:
             current.dialog && current.dialog.identity === attemptIdentity
-              ? { ...current.dialog, reconciling: false, error: hoursRes.error }
+              ? {
+                  ...current.dialog,
+                  reconciling: false,
+                  error: hoursRes.error,
+                  reconcileNote: null,
+                }
               : current.dialog,
         }));
         return;
@@ -1483,31 +1496,7 @@ export default function ProviderAvailabilityPage() {
           approvalStatus,
         );
         if (res.outcome === "created") {
-          setWorkingSession((current) => {
-            if (!current.dialogOpen) return INITIAL_WORKING_HOURS_SESSION;
-            const base =
-              current.dialog && current.dialog.identity === attemptIdentity
-                ? current.dialog
-                : null;
-            if (!base) return INITIAL_WORKING_HOURS_SESSION;
-            return {
-              dialogOpen: true,
-              pendingUncertain: null,
-              dialog: {
-                ...base,
-                mode: "create",
-                editingId: null,
-                draft: workingHourToDraft(null, res.item.dayOfWeek),
-                reconciling: false,
-                uncertain: null,
-                error: null,
-                inlineFeedback: {
-                  outcome: "success",
-                  message: feedbackLocale.workingHourReconciledCreated,
-                },
-              },
-            };
-          });
+          setWorkingSession(INITIAL_WORKING_HOURS_SESSION);
           setPageFeedback(
             attemptIdentity,
             "success",
@@ -1527,27 +1516,13 @@ export default function ProviderAvailabilityPage() {
           );
           return;
         }
-        setWorkingSession((current) => {
-          const base =
-            current.dialog && current.dialog.identity === attemptIdentity
-              ? current.dialog
-              : current.pendingUncertain &&
-                  current.pendingUncertain.identity === attemptIdentity
-                ? buildWorkingHoursDialogFromPending(current.pendingUncertain)
-                : null;
-          if (!base) return INITIAL_WORKING_HOURS_SESSION;
-          return {
-            dialogOpen: true,
-            pendingUncertain: null,
-            dialog: {
-              ...base,
-              reconciling: false,
-              uncertain: null,
-              error: null,
-              reconcileNote: weeklyLocale.reconcileNotCreated,
-            },
-          };
-        });
+        setWorkingSession((current) =>
+          keepWorkingHoursUncertainOnObserved(
+            current,
+            attemptIdentity,
+            weeklyLocale.reconcileNoCandidateObserved,
+          ),
+        );
         return;
       }
 
@@ -1587,6 +1562,7 @@ export default function ProviderAvailabilityPage() {
               reconciling: false,
               uncertain: null,
               error: null,
+              reconcileNote: null,
               inlineFeedback: { outcome: "success", message },
             },
           };
@@ -1612,6 +1588,7 @@ export default function ProviderAvailabilityPage() {
               editingId: null,
               reconciling: false,
               uncertain: null,
+              reconcileNote: null,
               inlineFeedback: { outcome: "error", message },
             },
           };
@@ -1631,30 +1608,15 @@ export default function ProviderAvailabilityPage() {
         );
         return;
       }
-      setWorkingSession((current) => {
-        const base =
-          current.dialog && current.dialog.identity === attemptIdentity
-            ? current.dialog
-            : current.pendingUncertain &&
-                current.pendingUncertain.identity === attemptIdentity
-              ? buildWorkingHoursDialogFromPending(current.pendingUncertain)
-              : null;
-        if (!base) return INITIAL_WORKING_HOURS_SESSION;
-        return {
-          dialogOpen: true,
-          pendingUncertain: null,
-          dialog: {
-            ...base,
-            reconciling: false,
-            uncertain: null,
-            error: null,
-            reconcileNote:
-              uncertain.kind === "deactivate"
-                ? weeklyLocale.reconcileNotDeactivated
-                : weeklyLocale.reconcileNotSaved,
-          },
-        };
-      });
+      setWorkingSession((current) =>
+        keepWorkingHoursUncertainOnObserved(
+          current,
+          attemptIdentity,
+          uncertain.kind === "deactivate"
+            ? weeklyLocale.reconcileDeactivateSourceObserved
+            : weeklyLocale.reconcileUpdateSourceObserved,
+        ),
+      );
     } finally {
       submittingRef.current = false;
     }
@@ -2064,7 +2026,9 @@ export default function ProviderAvailabilityPage() {
   function handleCancelSlotStatusAction() {
     if (submittingRef.current) return;
     setSlotSession((current) =>
-      current.editor
+      current.editor &&
+      current.editor.uncertain === null &&
+      current.pendingUncertain === null
         ? {
             ...current,
             editor: {
@@ -2446,7 +2410,11 @@ export default function ProviderAvailabilityPage() {
           pendingUncertain:
             current.pendingUncertain &&
             current.pendingUncertain.identity === attemptIdentity
-              ? { ...current.pendingUncertain, error: slotsRes.error }
+              ? {
+                  ...current.pendingUncertain,
+                  error: slotsRes.error,
+                  reconcileNote: null,
+                }
               : current.pendingUncertain,
           editor:
             current.editor && current.editor.identity === attemptIdentity
@@ -2455,6 +2423,7 @@ export default function ProviderAvailabilityPage() {
                   reconciling: false,
                   saveError: isStatusKind ? null : slotsRes.error,
                   statusError: isStatusKind ? slotsRes.error : null,
+                  reconcileNote: null,
                 }
               : current.editor,
         }));
@@ -2543,27 +2512,13 @@ export default function ProviderAvailabilityPage() {
           );
           return;
         }
-        setSlotSession((current) => {
-          const base =
-            current.editor && current.editor.identity === attemptIdentity
-              ? current.editor
-              : current.pendingUncertain &&
-                  current.pendingUncertain.identity === attemptIdentity
-                ? buildSlotEditorFromPending(current.pendingUncertain)
-                : null;
-          if (!base) return INITIAL_SLOT_DIALOG_SESSION;
-          return {
-            dialogOpen: true,
-            pendingUncertain: null,
-            editor: {
-              ...base,
-              reconciling: false,
-              uncertain: null,
-              saveError: null,
-              reconcileNote: slotLocale.reconcileNotSaved,
-            },
-          };
-        });
+        setSlotSession((current) =>
+          keepSlotUncertainOnSourceObserved(
+            current,
+            attemptIdentity,
+            slotLocale.reconcileUpdateSourceObserved,
+          ),
+        );
         return;
       }
 
@@ -2602,6 +2557,7 @@ export default function ProviderAvailabilityPage() {
               uncertain: null,
               confirmAction: null,
               statusError: null,
+              reconcileNote: null,
               statusFeedback: message,
             },
           };
@@ -2630,27 +2586,15 @@ export default function ProviderAvailabilityPage() {
         );
         return;
       }
-      setSlotSession((current) => {
-        const base =
-          current.editor && current.editor.identity === attemptIdentity
-            ? current.editor
-            : current.pendingUncertain &&
-                current.pendingUncertain.identity === attemptIdentity
-              ? buildSlotEditorFromPending(current.pendingUncertain)
-              : null;
-        if (!base) return INITIAL_SLOT_DIALOG_SESSION;
-        return {
-          dialogOpen: true,
-          pendingUncertain: null,
-          editor: {
-            ...base,
-            reconciling: false,
-            uncertain: null,
-            statusError: null,
-            reconcileNote: slotLocale.reconcileStatusNotSaved,
-          },
-        };
-      });
+      setSlotSession((current) =>
+        keepSlotUncertainOnSourceObserved(
+          current,
+          attemptIdentity,
+          uncertain.kind === "cancel"
+            ? slotLocale.reconcileCancelSourceObserved
+            : slotLocale.reconcileStatusSourceObserved,
+        ),
+      );
     } finally {
       submittingRef.current = false;
     }
@@ -2803,6 +2747,11 @@ export default function ProviderAvailabilityPage() {
                         activePendingWorkingUncertain.error,
                         cooldownSeconds,
                       )}
+                    </p>
+                  )}
+                  {activePendingWorkingUncertain.reconcileNote && (
+                    <p role="status">
+                      {activePendingWorkingUncertain.reconcileNote}
                     </p>
                   )}
                   <div className={styles.formActions}>
@@ -3033,7 +2982,9 @@ export default function ProviderAvailabilityPage() {
           }
           onCancelDeactivate={() =>
             setWorkingSession((current) =>
-              current.dialog
+              current.dialog &&
+              current.dialog.uncertain === null &&
+              current.pendingUncertain === null
                 ? {
                     ...current,
                     dialog: { ...current.dialog, confirmDeactivateId: null },
