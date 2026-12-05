@@ -73,6 +73,7 @@ export function useProviderCustomers() {
   } = profileState;
   const { canFetchPrivate, identity, resetPrivateState, hidePrivateData } =
     sessionBoundary;
+  const isProfileNotFound = profileStatus === "not-found";
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loadState, setLoadState] = useState<BookingsLoadState>(EMPTY_LOAD);
@@ -135,7 +136,7 @@ export function useProviderCustomers() {
   }, [resetPrivateState]);
 
   useEffect(() => {
-    if (!canFetchPrivate || !identity || profileStatus === "not-found") {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
       controllerRef.current?.abort();
       controllerRef.current = null;
       return;
@@ -214,7 +215,7 @@ export function useProviderCustomers() {
         controllerRef.current = null;
       }
     };
-  }, [canFetchPrivate, identity, profileStatus, markNotFound, applyCooldown]);
+  }, [canFetchPrivate, identity, isProfileNotFound, markNotFound, applyCooldown]);
 
   const reloadBookings = useCallback(async () => {
     const targetIdentity = currentIdentityRef.current;

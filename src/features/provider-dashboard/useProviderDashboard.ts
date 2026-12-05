@@ -102,6 +102,7 @@ export function useProviderDashboard() {
   } = profileState;
   const { canFetchPrivate, identity, resetPrivateState, hidePrivateData } =
     sessionBoundary;
+  const isProfileNotFound = profileStatus === "not-found";
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [rangeState, setRangeState] = useState<ScopedRangeState>(() =>
@@ -190,7 +191,7 @@ export function useProviderDashboard() {
 
   // Source 1: GET /dashboard/provider?from&to (isolated block for 6 KPIs & 5 DSS alerts).
   useEffect(() => {
-    if (!canFetchPrivate || !identity || profileStatus === "not-found") {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
       dashboardControllerRef.current?.abort();
       dashboardControllerRef.current = null;
       return;
@@ -271,7 +272,7 @@ export function useProviderDashboard() {
   }, [
     canFetchPrivate,
     identity,
-    profileStatus,
+    isProfileNotFound,
     activeRange.start,
     activeRange.end,
     activePeriodKey,
@@ -281,7 +282,7 @@ export function useProviderDashboard() {
 
   // Source 2: GET /bookings/provider (isolated block for PriorityStrip, Preview, Chart).
   useEffect(() => {
-    if (!canFetchPrivate || !identity || profileStatus === "not-found") {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
       bookingsControllerRef.current?.abort();
       bookingsControllerRef.current = null;
       return;
@@ -353,12 +354,12 @@ export function useProviderDashboard() {
         bookingsControllerRef.current = null;
       }
     };
-  }, [canFetchPrivate, identity, profileStatus, markNotFound, applyCooldown]);
+  }, [canFetchPrivate, identity, isProfileNotFound, markNotFound, applyCooldown]);
 
   // Best-effort non-blocking fetch of services & availability slots for DSS service-name
   // enrichment and PriorityStrip setup hints (never blocks or masks errors of core blocks).
   useEffect(() => {
-    if (!canFetchPrivate || !identity || profileStatus === "not-found") {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
       setupControllerRef.current?.abort();
       setupControllerRef.current = null;
       return;
@@ -401,7 +402,7 @@ export function useProviderDashboard() {
         setupControllerRef.current = null;
       }
     };
-  }, [canFetchPrivate, identity, profileStatus]);
+  }, [canFetchPrivate, identity, isProfileNotFound]);
 
   const retryDashboard = useCallback(async () => {
     const targetIdentity = currentIdentityRef.current;

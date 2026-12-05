@@ -58,7 +58,7 @@ export default function RegisterForm() {
     <form onSubmit={handleSubmit} className="flex h-full w-full flex-col justify-between">
       <div><AuthSessionNotice /><div className="relative h-12">
         <h1 className="text-[32px] font-bold leading-[48px] text-[var(--accent-hover)]">{vi.auth.register.title}</h1>
-        <Image aria-hidden="true" src="/union.png" alt="" width={54} height={47} className="absolute left-[170px] top-0 h-[47px] w-[54px] object-contain" priority />
+        <Image aria-hidden="true" src="/union.png" alt="" width={54} height={47} className="absolute left-[170px] top-0 h-[47px] w-[54px] object-contain" preload />
       </div>
 
       </div><div className="space-y-1.5">
