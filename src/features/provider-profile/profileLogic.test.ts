@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { vi } from "../../lib/locale";
 import type {
   ProviderProfile,
   ProviderService,
@@ -14,6 +15,8 @@ import {
   formatProfileRating,
   formatProfileTimestamp,
   hasProfileDraftChanges,
+  keepProfileUncertainOnLifecycleLock,
+  keepProfileUncertainOnSourceObserved,
   openProfileEditorSession,
   profileToFormValues,
   reconcileProfileUpdate,
@@ -212,7 +215,7 @@ describe("PATCH /providers/me allowlist builder & unknown-outcome reconciliation
         { businessName: "PawCare Mới" },
         BASE_PROFILE,
       ),
-      "not-saved",
+      "source-observed",
     );
 
     assert.equal(
@@ -465,5 +468,205 @@ describe("R1 & R2: 503 same-identity abort recovery and persistent uncertain gua
     assert.equal(switched.pendingUncertain, null);
     assert.equal(switched.editor?.section, "contact");
     assert.equal(switched.editor?.uncertain, null);
+  });
+
+  it("PP-01..PP-03: keeps uncertain lock & reconcileNote on unknown -> source-observed -> saved across dialog/banner", () => {
+    const identity = "gen-1:30:PROVIDER_OWNER";
+    const dialogLocale = vi.provider.profile.dialog;
+    const editedDraft = draft({ businessName: "PawCare Sau Đối Soát" });
+    const payload = { businessName: "PawCare Sau Đối Soát" };
+
+    const uncertain = enterProfileUncertainSession(
+      openProfileEditorSession(
+        INITIAL_PROFILE_DIALOG_SESSION,
+        identity,
+        "facility",
+        BASE_PROFILE,
+      ),
+      {
+        attemptIdentity: identity,
+        section: "facility",
+        draft: editedDraft,
+        payload,
+        error: UNKNOWN_ERROR,
+      },
+    );
+
+    // Check #1 while DB still returns source state -> source-observed keeps dialogOpen & lock.
+    assert.equal(
+      reconcileProfileUpdate(payload, BASE_PROFILE),
+      "source-observed",
+    );
+    const afterCheck1 = keepProfileUncertainOnSourceObserved(
+      {
+        ...uncertain,
+        editor: uncertain.editor
+          ? { ...uncertain.editor, reconciling: true }
+          : null,
+      },
+      identity,
+      dialogLocale.reconcileSourceObserved,
+    );
+    assert.equal(afterCheck1.dialogOpen, true);
+    assert.deepEqual(afterCheck1.pendingUncertain?.uncertain.payload, payload);
+    assert.deepEqual(afterCheck1.editor?.uncertain?.payload, payload);
+    assert.equal(afterCheck1.editor?.reconciling, false);
+    assert.equal(afterCheck1.editor?.saveError, null);
+    assert.equal(
+      afterCheck1.editor?.reconcileNote,
+      dialogLocale.reconcileSourceObserved,
+    );
+    assert.equal(
+      afterCheck1.pendingUncertain?.reconcileNote,
+      dialogLocale.reconcileSourceObserved,
+    );
+
+    // Close dialog -> check from outside banner keeps dialogOpen=false & updates banner reconcileNote -> reopen keeps lock.
+    const closed = closeProfileDialogSession(afterCheck1);
+    assert.equal(closed.dialogOpen, false);
+    const bannerChecked = keepProfileUncertainOnSourceObserved(
+      {
+        ...closed,
+        editor: closed.editor ? { ...closed.editor, reconciling: true } : null,
+      },
+      identity,
+      dialogLocale.reconcileSourceObserved,
+    );
+    assert.equal(bannerChecked.dialogOpen, false);
+    assert.notEqual(bannerChecked.pendingUncertain, null);
+    assert.equal(
+      bannerChecked.pendingUncertain?.reconcileNote,
+      dialogLocale.reconcileSourceObserved,
+    );
+
+    const reopened = reopenPendingProfileUncertainSession(
+      bannerChecked,
+      identity,
+    );
+    assert.equal(reopened.dialogOpen, true);
+    assert.deepEqual(reopened.editor?.uncertain?.payload, payload);
+    assert.equal(
+      reopened.editor?.reconcileNote,
+      dialogLocale.reconcileSourceObserved,
+    );
+
+    // Late PATCH commit lands -> Check #2 confirms saved.
+    assert.equal(
+      reconcileProfileUpdate(payload, {
+        ...BASE_PROFILE,
+        businessName: "PawCare Sau Đối Soát",
+      }),
+      "saved",
+    );
+  });
+
+  it("PP-02: preserves pendingUncertain & editor.uncertain across APPROVED -> SUSPENDED -> APPROVED lifecycle cycle", () => {
+    const identity = "gen-1:30:PROVIDER_OWNER";
+    const dialogLocale = vi.provider.profile.dialog;
+    const editedDraft = draft({ businessName: "PawCare Đổi Qua Suspend" });
+    const payload = { businessName: "PawCare Đổi Qua Suspend" };
+
+    // 1. While APPROVED, PATCH times out -> pendingUncertain + editor.uncertain locked.
+    const uncertain = enterProfileUncertainSession(
+      openProfileEditorSession(
+        INITIAL_PROFILE_DIALOG_SESSION,
+        identity,
+        "all",
+        BASE_PROFILE,
+      ),
+      {
+        attemptIdentity: identity,
+        section: "all",
+        draft: editedDraft,
+        payload,
+        error: UNKNOWN_ERROR,
+      },
+    );
+    const closedBeforeSuspend = closeProfileDialogSession(uncertain);
+
+    // 2. Facility transitions to SUSPENDED before PATCH commits -> reconcile returns "suspended" and MUST keep lock.
+    const suspendedProfile: ProviderProfile = {
+      ...BASE_PROFILE,
+      approvalStatus: "SUSPENDED",
+    };
+    assert.equal(
+      reconcileProfileUpdate(payload, suspendedProfile),
+      "suspended",
+    );
+    const afterSuspendedCheck = keepProfileUncertainOnLifecycleLock(
+      {
+        ...closedBeforeSuspend,
+        editor: closedBeforeSuspend.editor
+          ? { ...closedBeforeSuspend.editor, reconciling: true }
+          : null,
+      },
+      identity,
+      {
+        code: "PROVIDER_SUSPENDED_READONLY",
+        category: "lifecycle",
+        outcome: "definite-failure",
+        status: 403,
+        retryAfterSeconds: null,
+        shouldReconcile: false,
+      },
+      dialogLocale.reconcileSuspendedLifecycleObserved,
+    );
+    assert.equal(afterSuspendedCheck.dialogOpen, false);
+    assert.notEqual(afterSuspendedCheck.pendingUncertain, null);
+    assert.deepEqual(
+      afterSuspendedCheck.pendingUncertain?.uncertain.payload,
+      payload,
+    );
+    assert.equal(
+      afterSuspendedCheck.pendingUncertain?.saveError?.code,
+      "PROVIDER_SUSPENDED_READONLY",
+    );
+    assert.equal(
+      afterSuspendedCheck.pendingUncertain?.reconcileNote,
+      dialogLocale.reconcileSuspendedLifecycleObserved,
+    );
+    assert.equal(afterSuspendedCheck.editor?.reconciling, false);
+    assert.deepEqual(afterSuspendedCheck.editor?.uncertain?.payload, payload);
+    assert.equal(
+      afterSuspendedCheck.editor?.saveError?.code,
+      "PROVIDER_SUSPENDED_READONLY",
+    );
+
+    // 3. Facility is reactivated back to APPROVED -> clicking Edit MUST still restore pendingUncertain lock (no duplicate PATCH).
+    const reopenedAfterReactivate = openProfileEditorSession(
+      afterSuspendedCheck,
+      identity,
+      "contact",
+      BASE_PROFILE,
+    );
+    assert.equal(reopenedAfterReactivate.dialogOpen, true);
+    assert.notEqual(reopenedAfterReactivate.pendingUncertain, null);
+    assert.deepEqual(
+      reopenedAfterReactivate.editor?.uncertain?.payload,
+      payload,
+    );
+    assert.equal(
+      reopenedAfterReactivate.editor?.reconcileNote,
+      dialogLocale.reconcileSuspendedLifecycleObserved,
+    );
+
+    // 4. Late commit arrives after reactivation -> Check #2 resolves cleanly to "saved".
+    assert.equal(
+      reconcileProfileUpdate(payload, {
+        ...BASE_PROFILE,
+        approvalStatus: "APPROVED",
+        businessName: "PawCare Đổi Qua Suspend",
+      }),
+      "saved",
+    );
+
+    // Neutral reconcile locale strings never tell the user to immediately re-submit.
+    for (const note of [
+      dialogLocale.reconcileSourceObserved,
+      dialogLocale.reconcileSuspendedLifecycleObserved,
+    ]) {
+      assert.ok(note.trim().length > 0);
+      assert.doesNotMatch(note, /thử lại an toàn|gửi lại|lưu thông tin để thử lại/i);
+    }
   });
 });

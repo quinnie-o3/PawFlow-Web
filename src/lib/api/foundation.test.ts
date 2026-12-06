@@ -7,6 +7,15 @@ import { ApiError, isRequestCancelled, parseRetryAfterSeconds } from "./errors";
 import { apiBaseUrl, apiUrl } from "./config";
 import { QueryCache, queryKeys } from "./queryCache";
 import { createIdentityBoundary, guardDecision } from "./identity";
+import {
+  acceptSession,
+  bffRequest,
+  clearClient,
+  logout,
+  privateCache,
+  snapshot,
+} from "../../features/session/client";
+import type { SessionView } from "../../features/session/model";
 
 const base = "https://example.test/api";
 test("config rejects missing, credentialed and escaping URLs without echoing values", () => {
@@ -128,4 +137,179 @@ test("separate cache instances and rejected backend identities never expose a pr
   assert.throws(() => first.acceptBackendResponse({ user: { id: "1", role: "CUSTOMER", status: "SUSPENDED" } }));
   assert.equal(first.cache.read(key), undefined);
   assert.equal(guardDecision(first.snapshot()), "login");
+});
+
+test("FE-053: bffRequest + privateCache fence drops late 200 OK from Session A after logout() or acceptSession(userB) and preserves Session B cache", async () => {
+  const oldFetch = globalThis.fetch;
+  const oldWindow = globalThis.window;
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: { origin: "https://app.example" },
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          storage.set(key, value);
+        },
+        removeItem: (key: string) => {
+          storage.delete(key);
+        },
+      },
+      sessionStorage: { removeItem: () => {} },
+    },
+  });
+
+  const makeSession = (id: string, email: string): SessionView => ({
+    generation: `gen-${id}`,
+    user: {
+      id,
+      role: "CUSTOMER",
+      status: "ACTIVE",
+      email,
+      fullName: `User ${id}`,
+      phone: null,
+      emailVerified: true,
+    },
+  });
+
+  const key = queryKeys.bookings.mine();
+  const latePayloadA = {
+    bookings: [{ id: "booking-user-A-secret", owner: "user-A" }],
+  };
+  const payloadB = {
+    bookings: [{ id: "booking-user-B-clean", owner: "user-B" }],
+  };
+
+  try {
+    // 1. Late 200 OK for Session A arrives AFTER logout()
+    acceptSession(makeSession("101", "user-a@example.test"));
+    const epochBeforeLogout = snapshot().epoch;
+    const ticketABeforeLogout = privateCache.ticket(key);
+    assert.equal(
+      privateCache.write(ticketABeforeLogout, { cached: "A-initial" }, 30_000),
+      true,
+    );
+
+    let resolveLateLogoutFetch!: (response: Response) => void;
+    const deferredLogoutFetch = new Promise<Response>((resolve) => {
+      resolveLateLogoutFetch = resolve;
+    });
+    let decodeCallsAfterLogout = 0;
+
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/bff/auth/logout")) {
+        return new Response(JSON.stringify({ revoked: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return deferredLogoutFetch;
+    };
+
+    const pendingAfterLogout = bffRequest(
+      "/bookings/mine",
+      { method: "GET" },
+      (body) => {
+        decodeCallsAfterLogout++;
+        return body;
+      },
+    );
+    await Promise.resolve();
+
+    const revoked = await logout();
+    assert.equal(revoked, true);
+    assert.ok(snapshot().epoch > epochBeforeLogout);
+    assert.equal(privateCache.read(key), undefined);
+
+    // Deliver Session A's 200 OK response AFTER logout completed
+    resolveLateLogoutFetch(
+      new Response(JSON.stringify(latePayloadA), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await assert.rejects(
+      pendingAfterLogout,
+      (error: unknown) =>
+        isRequestCancelled(error) &&
+        error instanceof Error &&
+        error.name === "AbortError",
+    );
+    assert.equal(decodeCallsAfterLogout, 0);
+    assert.equal(
+      privateCache.write(ticketABeforeLogout, latePayloadA, 30_000),
+      false,
+    );
+    assert.equal(privateCache.read(key), undefined);
+
+    // 2. Late 200 OK for Session A arrives AFTER acceptSession(userB) and Session B populated privateCache
+    acceptSession(makeSession("101", "user-a@example.test"));
+    const epochUserA = snapshot().epoch;
+    const ticketA = privateCache.ticket(key);
+
+    let resolveLateSwitchFetch!: (response: Response) => void;
+    const deferredSwitchFetch = new Promise<Response>((resolve) => {
+      resolveLateSwitchFetch = resolve;
+    });
+    let decodeCallsAfterSwitch = 0;
+
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/bff/bookings/mine")) {
+        return deferredSwitchFetch;
+      }
+      return new Response(JSON.stringify(payloadB), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const pendingForA = bffRequest(
+      "/bookings/mine",
+      { method: "GET" },
+      (body) => {
+        decodeCallsAfterSwitch++;
+        return body;
+      },
+    );
+    await Promise.resolve();
+
+    // Switch active session to User B and cache User B's private data
+    acceptSession(makeSession("202", "user-b@example.test"));
+    assert.ok(snapshot().epoch > epochUserA);
+    assert.equal(privateCache.read(key), undefined);
+
+    const ticketB = privateCache.ticket(key);
+    assert.equal(privateCache.write(ticketB, payloadB, 30_000), true);
+    assert.deepEqual(privateCache.read(key), payloadB);
+
+    // Deliver Session A's deferred 200 OK payload AFTER Session B is live
+    resolveLateSwitchFetch(
+      new Response(JSON.stringify(latePayloadA), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await assert.rejects(
+      pendingForA,
+      (error: unknown) =>
+        isRequestCancelled(error) &&
+        error instanceof Error &&
+        error.name === "AbortError",
+    );
+    assert.equal(decodeCallsAfterSwitch, 0);
+    assert.equal(privateCache.write(ticketA, latePayloadA, 30_000), false);
+    assert.deepEqual(privateCache.read(key), payloadB);
+  } finally {
+    globalThis.fetch = oldFetch;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: oldWindow,
+    });
+    clearClient();
+  }
 });

@@ -150,7 +150,7 @@ export function reconcileProfileUpdate(
 
   if (matched) return "saved";
   if (serverProfile.approvalStatus === "SUSPENDED") return "suspended";
-  return "not-saved";
+  return "source-observed";
 }
 
 export function formatProfileTimestamp(iso: string): string {
@@ -448,5 +448,86 @@ export function reopenPendingProfileUncertainSession(
     dialogOpen: true,
     pendingUncertain: state.pendingUncertain,
     editor: existing ?? buildProfileEditorFromPending(state.pendingUncertain),
+  };
+}
+
+/**
+ * Preserves profile pendingUncertain & editor.uncertain when GET /providers/me
+ * still observes source state (e.g., MVCC snapshot before a late PATCH commit
+ * completes), keeping dialogOpen intact so closed-banner checks stay in place.
+ */
+export function keepProfileUncertainOnSourceObserved(
+  state: ProfileDialogSessionState,
+  attemptIdentity: string,
+  note: string,
+): ProfileDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          saveError: null,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const baseEditor =
+    state.editor && state.editor.identity === attemptIdentity
+      ? state.editor
+      : nextPending
+        ? buildProfileEditorFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    editor: baseEditor
+      ? {
+          ...baseEditor,
+          uncertain: baseEditor.uncertain ?? nextPending?.uncertain ?? null,
+          reconciling: false,
+          saveError: null,
+          reconcileNote: note,
+        }
+      : null,
+  };
+}
+
+/**
+ * Preserves profile pendingUncertain & editor.uncertain when reconcile observes
+ * SUSPENDED before an earlier in-flight PATCH settled, so the guard survives
+ * APPROVED -> SUSPENDED -> APPROVED cycles until reconciled.
+ */
+export function keepProfileUncertainOnLifecycleLock(
+  state: ProfileDialogSessionState,
+  attemptIdentity: string,
+  error: ProviderApiErrorInfo,
+  note: string,
+): ProfileDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          saveError: error,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const baseEditor =
+    state.editor && state.editor.identity === attemptIdentity
+      ? state.editor
+      : nextPending
+        ? buildProfileEditorFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    editor: baseEditor
+      ? {
+          ...baseEditor,
+          uncertain: baseEditor.uncertain ?? nextPending?.uncertain ?? null,
+          reconciling: false,
+          saveError: error,
+          reconcileNote: note,
+        }
+      : null,
   };
 }

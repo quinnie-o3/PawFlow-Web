@@ -69,7 +69,10 @@ export type ProfileDialogSessionState = Readonly<{
   pendingUncertain: PendingProfileUncertain | null;
 }>;
 
-export type ProfileReconcileOutcome = "saved" | "suspended" | "not-saved";
+export type ProfileReconcileOutcome =
+  | "saved"
+  | "suspended"
+  | "source-observed";
 
 export type LiveServicesSummary = Readonly<{
   totalCount: number;

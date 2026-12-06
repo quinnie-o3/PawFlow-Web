@@ -383,15 +383,16 @@ export function filterServices(
 
 export type ReconcileCreateResult =
   | Readonly<{ outcome: "created"; service: ProviderService }>
-  | Readonly<{ outcome: "still-unknown" }>;
+  | Readonly<{ outcome: "no-candidate-observed" }>;
 
 /**
  * Reconciles an uncertain POST /services against authoritative GET /services/mine
  * (readable across all 4 provider lifecycle statuses).
  * Because BFF timeout (8s) does not prove the backend transaction stopped and
  * POST /services has no uniqueness constraint, absence on a GET check ALWAYS
- * remains "still-unknown" — regardless of current approvalStatus — so duplicate
- * POST stays locked across SUSPENDED/REJECTED -> APPROVED cycles until confirmed.
+ * remains "no-candidate-observed" — regardless of current approvalStatus — so
+ * duplicate POST stays locked across SUSPENDED/REJECTED -> APPROVED cycles until
+ * confirmed.
  */
 export function reconcileServiceCreate(
   expected: ExpectedCreateServicePayload,
@@ -412,7 +413,7 @@ export function reconcileServiceCreate(
   if (matched) {
     return { outcome: "created", service: matched };
   }
-  return { outcome: "still-unknown" };
+  return { outcome: "no-candidate-observed" };
 }
 
 export type ReconcileUpdateResult =
@@ -422,7 +423,7 @@ export type ReconcileUpdateResult =
       outcome: "forbidden-lifecycle";
       approvalStatus: "REJECTED" | "SUSPENDED";
     }>
-  | Readonly<{ outcome: "not-saved"; service: ProviderService }>;
+  | Readonly<{ outcome: "source-observed"; service: ProviderService }>;
 
 export function reconcileServiceUpdate(
   serviceId: string,
@@ -462,7 +463,7 @@ export function reconcileServiceUpdate(
   if (approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED") {
     return { outcome: "forbidden-lifecycle", approvalStatus };
   }
-  return { outcome: "not-saved", service: current };
+  return { outcome: "source-observed", service: current };
 }
 
 function resolveCategoryRef(
@@ -767,7 +768,36 @@ export function reopenPendingServiceUncertainSession(
   };
 }
 
-export function keepServiceCreateStillUnknown(
+export function cancelServiceStatusConfirmation(
+  state: ServiceDialogSessionState,
+): ServiceDialogSessionState {
+  if (
+    !state.editor ||
+    state.editor.saving ||
+    state.editor.updatingStatus ||
+    state.editor.reconciling ||
+    state.editor.uncertain !== null ||
+    state.pendingUncertain !== null
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    editor: {
+      ...state.editor,
+      confirmStatus: null,
+      statusError: null,
+    },
+  };
+}
+
+/**
+ * Preserves service create pendingUncertain, editor.uncertain (including
+ * preSubmitIds & expected payload), and form locks when GET /services/mine has
+ * not yet observed a matching created service (e.g., MVCC snapshot before a
+ * late POST commit completes).
+ */
+export function keepServiceCreateNoCandidateObserved(
   state: ServiceDialogSessionState,
   attemptIdentity: string,
   note: string,
@@ -793,8 +823,56 @@ export function keepServiceCreateStillUnknown(
     editor: baseEditor
       ? {
           ...baseEditor,
+          uncertain: baseEditor.uncertain ?? nextPending?.uncertain ?? null,
           reconciling: false,
           saveError: null,
+          statusError: null,
+          reconcileNote: note,
+        }
+      : null,
+  };
+}
+
+export const keepServiceCreateStillUnknown =
+  keepServiceCreateNoCandidateObserved;
+
+/**
+ * Preserves service pendingUncertain, editor.uncertain (update or status spec),
+ * confirmStatus, and dialogOpen when GET /services/mine still observes source
+ * state (e.g., MVCC snapshot before a late PATCH/DELETE commit completes).
+ */
+export function keepServiceUncertainOnSourceObserved(
+  state: ServiceDialogSessionState,
+  attemptIdentity: string,
+  note: string,
+): ServiceDialogSessionState {
+  const nextPending =
+    state.pendingUncertain &&
+    state.pendingUncertain.identity === attemptIdentity
+      ? {
+          ...state.pendingUncertain,
+          error: null,
+          reconcileNote: note,
+        }
+      : state.pendingUncertain;
+  const baseEditor =
+    state.editor && state.editor.identity === attemptIdentity
+      ? state.editor
+      : nextPending
+        ? buildServiceEditorFromPending(nextPending)
+        : null;
+  return {
+    dialogOpen: state.dialogOpen,
+    pendingUncertain: nextPending,
+    editor: baseEditor
+      ? {
+          ...baseEditor,
+          uncertain: baseEditor.uncertain ?? nextPending?.uncertain ?? null,
+          confirmStatus:
+            baseEditor.confirmStatus ?? nextPending?.confirmStatus ?? null,
+          reconciling: false,
+          saveError: null,
+          statusError: null,
           reconcileNote: note,
         }
       : null,
@@ -835,6 +913,9 @@ export function keepServiceUncertainOnLifecycleLock(
     editor: baseEditor
       ? {
           ...baseEditor,
+          uncertain: baseEditor.uncertain ?? nextPending?.uncertain ?? null,
+          confirmStatus:
+            baseEditor.confirmStatus ?? nextPending?.confirmStatus ?? null,
           reconciling: false,
           saveError: isStatus ? null : error,
           statusError: isStatus ? error : null,

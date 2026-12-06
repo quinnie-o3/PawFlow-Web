@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
+import { vi } from "../../lib/locale";
 import type {
   ProviderService,
   ServiceCategoryOption,
@@ -12,6 +13,7 @@ import {
   buildCategoryFilterOptions,
   buildCreateServicePayload,
   buildUpdateServicePatch,
+  cancelServiceStatusConfirmation,
   closeServiceDialogSession,
   enterServiceUncertainSession,
   filterServices,
@@ -19,8 +21,9 @@ import {
   formatPrice,
   hasServiceDraftChanges,
   isServiceCategoryInactive,
-  keepServiceCreateStillUnknown,
+  keepServiceCreateNoCandidateObserved,
   keepServiceUncertainOnLifecycleLock,
+  keepServiceUncertainOnSourceObserved,
   openCreateServiceDialogSession,
   openEditServiceDialogSession,
   parseDurationMinutesInput,
@@ -419,7 +422,7 @@ test("Category filter options and service filtering combine status, categoryId a
   );
 });
 
-test("reconcileServiceCreate always returns still-unknown until a matching new ID appears regardless of lifecycle status", () => {
+test("reconcileServiceCreate always returns no-candidate-observed until a matching new ID appears regardless of lifecycle status", () => {
   const expected = {
     categoryId: "1",
     name: "Tắm spa",
@@ -437,10 +440,10 @@ test("reconcileServiceCreate always returns still-unknown until a matching new I
     status: "ACTIVE",
   });
 
-  // Same fields already existed before submit -> stays still-unknown (never unlocks blind duplicate POST).
+  // Same fields already existed before submit -> stays no-candidate-observed (never unlocks blind duplicate POST).
   assert.deepEqual(
     reconcileServiceCreate(expected, ["101"], [preExisting]),
-    { outcome: "still-unknown" },
+    { outcome: "no-candidate-observed" },
   );
 
   // New ID not in preSubmitIds with exact normalized fields -> created!
@@ -458,18 +461,18 @@ test("reconcileServiceCreate always returns still-unknown until a matching new I
     assert.equal(created.service.id, "205");
   }
 
-  // Partial mismatch (different price) -> still-unknown (wait and re-check).
+  // Partial mismatch (different price) -> no-candidate-observed (wait and re-check).
   const mismatch = makeService({
     ...newlyCreated,
     price: "190000.00",
   });
   assert.deepEqual(
     reconcileServiceCreate(expected, ["101"], [mismatch]),
-    { outcome: "still-unknown" },
+    { outcome: "no-candidate-observed" },
   );
 });
 
-test("reconcileServiceUpdate handles field updates, deactivate/reactivate, missing ID and lifecycle lock", () => {
+test("reconcileServiceUpdate handles field updates, deactivate/reactivate, missing ID, lifecycle lock and source-observed", () => {
   const updated = makeService({
     id: "101",
     price: "320000.00",
@@ -508,13 +511,13 @@ test("reconcileServiceUpdate handles field updates, deactivate/reactivate, missi
     { outcome: "forbidden-lifecycle", approvalStatus: "SUSPENDED" },
   );
 
-  const notSaved = reconcileServiceUpdate(
+  const sourceObserved = reconcileServiceUpdate(
     "101",
     { status: "ACTIVE" },
     [updated],
     "APPROVED",
   );
-  assert.equal(notSaved.outcome, "not-saved");
+  assert.equal(sourceObserved.outcome, "source-observed");
 });
 
 test("applyLocalServiceMutation hydrates missing category on POST/PATCH fallback and updates status on DELETE", () => {
@@ -691,8 +694,9 @@ test("R2: closing dialog via X/Esc preserves pendingUncertain and blocks duplica
   assert.equal(switched.editor?.identity, identityB);
 });
 
-test("R3: POST /services timeout -> GET #1 still-unknown stays locked -> late backend commit -> GET #2 confirms created with 0 duplicates", () => {
+test("R3: POST /services timeout -> GET #1 no-candidate-observed stays locked -> late backend commit -> GET #2 confirms created with 0 duplicates", () => {
   const identity = "gen-1:30:PROVIDER_OWNER";
+  const dialogLocale = vi.provider.services.dialog;
   const draft = makeDraft({
     name: "Tắm spa siêu cấp",
     price: "9999999999.95",
@@ -721,23 +725,30 @@ test("R3: POST /services timeout -> GET #1 still-unknown stays locked -> late ba
     },
   );
 
-  // Step 2: GET #1 arrives before late backend commit finishes -> MUST return still-unknown & keep locked.
+  // Step 2: GET #1 arrives before late backend commit finishes -> MUST return no-candidate-observed & keep locked.
   const firstCheck = reconcileServiceCreate(
     payload.expected,
     [preExisting.id],
     [preExisting],
   );
-  assert.deepEqual(firstCheck, { outcome: "still-unknown" });
+  assert.deepEqual(firstCheck, { outcome: "no-candidate-observed" });
 
-  const afterFirstCheck = keepServiceCreateStillUnknown(
+  const afterFirstCheck = keepServiceCreateNoCandidateObserved(
     session,
     identity,
-    "Chưa thấy dịch vụ mới trên máy chủ. Đợi vài giây rồi kiểm tra lại.",
+    dialogLocale.reconcileNoCandidateObserved,
   );
   assert.equal(afterFirstCheck.editor?.reconciling, false);
   assert.notEqual(afterFirstCheck.pendingUncertain, null);
   assert.equal(afterFirstCheck.editor?.uncertain?.kind, "create");
-  assert.match(afterFirstCheck.editor?.reconcileNote ?? "", /Chưa thấy dịch vụ mới/);
+  assert.equal(
+    afterFirstCheck.editor?.reconcileNote,
+    dialogLocale.reconcileNoCandidateObserved,
+  );
+  assert.equal(
+    afterFirstCheck.pendingUncertain?.reconcileNote,
+    dialogLocale.reconcileNoCandidateObserved,
+  );
 
   // Close & reopen between checks keeps reconcileNote and duplicate-POST lock intact.
   const closedThenReopened = reopenPendingServiceUncertainSession(
@@ -745,9 +756,9 @@ test("R3: POST /services timeout -> GET #1 still-unknown stays locked -> late ba
     identity,
   );
   assert.notEqual(closedThenReopened.pendingUncertain, null);
-  assert.match(
-    closedThenReopened.editor?.reconcileNote ?? "",
-    /Chưa thấy dịch vụ mới/,
+  assert.equal(
+    closedThenReopened.editor?.reconcileNote,
+    dialogLocale.reconcileNoCandidateObserved,
   );
 
   // Step 3: Late POST commit lands on backend; GET #2 sees new ID=299 -> resolves cleanly as created (0 duplicates).
@@ -772,8 +783,9 @@ test("R3: POST /services timeout -> GET #1 still-unknown stays locked -> late ba
   }
 });
 
-test("R3 lifecycle boundary: APPROVED -> POST timeout -> SUSPENDED/REJECTED -> still-unknown keeps pendingUncertain -> APPROVED reactivation still blocks duplicate POST until late commit confirms created", () => {
+test("R3 lifecycle boundary: APPROVED -> POST timeout -> SUSPENDED/REJECTED -> no-candidate-observed keeps pendingUncertain -> APPROVED reactivation still blocks duplicate POST until late commit confirms created", () => {
   const identity = "gen-1:30:PROVIDER_OWNER";
+  const dialogLocale = vi.provider.services.dialog;
   const draft = makeDraft({
     name: "Tắm trị liệu đặc biệt",
     price: "320000",
@@ -803,7 +815,7 @@ test("R3 lifecycle boundary: APPROVED -> POST timeout -> SUSPENDED/REJECTED -> s
   assert.notEqual(initialUncertain.pendingUncertain, null);
 
   // 2. Facility transitions to SUSPENDED (and also verified for REJECTED) while POST is still in-flight.
-  // GET /services/mine #1 does not yet contain the new record -> MUST return still-unknown (NEVER forbidden-lifecycle).
+  // GET /services/mine #1 does not yet contain the new record -> MUST return no-candidate-observed (NEVER forbidden-lifecycle).
   for (const lockedStatus of ["SUSPENDED", "REJECTED"] as const) {
     const checkWhileLocked = reconcileServiceCreate(
       payload.expected,
@@ -812,16 +824,16 @@ test("R3 lifecycle boundary: APPROVED -> POST timeout -> SUSPENDED/REJECTED -> s
     );
     assert.deepEqual(
       checkWhileLocked,
-      { outcome: "still-unknown" },
-      `must remain still-unknown under ${lockedStatus}`,
+      { outcome: "no-candidate-observed" },
+      `must remain no-candidate-observed under ${lockedStatus}`,
     );
   }
 
   // Reconcile state transition preserves pendingUncertain & editor.uncertain with reconciling=false.
-  const afterSuspendedCheck = keepServiceCreateStillUnknown(
+  const afterSuspendedCheck = keepServiceCreateNoCandidateObserved(
     closeServiceDialogSession(initialUncertain),
     identity,
-    "Chưa thấy dịch vụ mới; trạng thái cơ sở đang khóa nhưng vẫn giữ nguyên khóa gửi lặp.",
+    dialogLocale.reconcileNoCandidateObservedLifecycle,
   );
   assert.equal(afterSuspendedCheck.dialogOpen, false);
   assert.notEqual(afterSuspendedCheck.pendingUncertain, null);
@@ -918,7 +930,7 @@ test("R3 lifecycle boundary: APPROVED -> POST timeout -> SUSPENDED/REJECTED -> s
       retryAfterSeconds: null,
       shouldReconcile: false,
     },
-    "Giữ nguyên trạng thái chờ đối soát.",
+    dialogLocale.reconcileUpdateLifecycleObserved,
   );
   assert.notEqual(preservedUpdate.pendingUncertain, null);
   assert.equal(preservedUpdate.editor?.uncertain?.kind, "update");
@@ -927,4 +939,216 @@ test("R3 lifecycle boundary: APPROVED -> POST timeout -> SUSPENDED/REJECTED -> s
     preservedUpdate.editor?.saveError?.code,
     "PROVIDER_SUSPENDED_FORBIDDEN",
   );
+});
+
+test("PS-01..PS-04: service update & status toggle keep lock on unknown -> source-observed -> saved across dialog/banner and block cancelStatusChange while uncertain", () => {
+  const identity = "gen-1:30:PROVIDER_OWNER";
+  const dialogLocale = vi.provider.services.dialog;
+  const baseService = makeService({
+    id: "101",
+    name: "Tắm & cắt tỉa cơ bản",
+    price: "280000.00",
+    status: "ACTIVE",
+  });
+
+  // 1. Service UPDATE: unknown -> source-observed (inside dialog + after close/banner check + reopen) -> saved
+  const editDraft = serviceToDraft({ ...baseService, price: "350000.00" });
+  const updateUncertain = enterServiceUncertainSession(
+    openEditServiceDialogSession(
+      INITIAL_SERVICE_DIALOG_SESSION,
+      identity,
+      baseService,
+    ),
+    {
+      attemptIdentity: identity,
+      mode: "edit",
+      serviceId: baseService.id,
+      draft: editDraft,
+      confirmStatus: null,
+      uncertain: {
+        kind: "update",
+        serviceId: baseService.id,
+        expected: { canonicalPrice: "350000.00" },
+      },
+      error: UNKNOWN_SERVICE_ERROR,
+    },
+  );
+  assert.equal(
+    reconcileServiceUpdate(
+      baseService.id,
+      { canonicalPrice: "350000.00" },
+      [baseService],
+      "APPROVED",
+    ).outcome,
+    "source-observed",
+  );
+
+  const afterUpdateCheck1 = keepServiceUncertainOnSourceObserved(
+    {
+      ...updateUncertain,
+      editor: updateUncertain.editor
+        ? { ...updateUncertain.editor, reconciling: true }
+        : null,
+    },
+    identity,
+    dialogLocale.reconcileUpdateSourceObserved,
+  );
+  assert.equal(afterUpdateCheck1.dialogOpen, true);
+  assert.equal(afterUpdateCheck1.pendingUncertain?.uncertain.kind, "update");
+  assert.equal(afterUpdateCheck1.editor?.uncertain?.kind, "update");
+  assert.equal(afterUpdateCheck1.editor?.reconciling, false);
+  assert.equal(afterUpdateCheck1.editor?.saveError, null);
+  assert.equal(afterUpdateCheck1.editor?.statusError, null);
+  assert.equal(
+    afterUpdateCheck1.pendingUncertain?.reconcileNote,
+    dialogLocale.reconcileUpdateSourceObserved,
+  );
+  assert.equal(
+    afterUpdateCheck1.editor?.reconcileNote,
+    dialogLocale.reconcileUpdateSourceObserved,
+  );
+
+  // Close dialog -> check from closed outside banner keeps dialogOpen=false & note intact -> reopen preserves lock.
+  const closedUpdate = closeServiceDialogSession(afterUpdateCheck1);
+  assert.equal(closedUpdate.dialogOpen, false);
+  const bannerCheckedUpdate = keepServiceUncertainOnSourceObserved(
+    {
+      ...closedUpdate,
+      editor: closedUpdate.editor
+        ? { ...closedUpdate.editor, reconciling: true }
+        : null,
+    },
+    identity,
+    dialogLocale.reconcileUpdateSourceObserved,
+  );
+  assert.equal(bannerCheckedUpdate.dialogOpen, false);
+  assert.equal(bannerCheckedUpdate.pendingUncertain?.uncertain.kind, "update");
+  assert.equal(
+    bannerCheckedUpdate.pendingUncertain?.reconcileNote,
+    dialogLocale.reconcileUpdateSourceObserved,
+  );
+  const reopenedUpdate = reopenPendingServiceUncertainSession(
+    bannerCheckedUpdate,
+    identity,
+  );
+  assert.equal(reopenedUpdate.dialogOpen, true);
+  assert.equal(reopenedUpdate.editor?.uncertain?.kind, "update");
+  assert.equal(
+    reopenedUpdate.editor?.reconcileNote,
+    dialogLocale.reconcileUpdateSourceObserved,
+  );
+
+  // Late PATCH commit lands -> Check #2 resolves to saved.
+  const committedUpdate = makeService({ ...baseService, price: "350000.00" });
+  const updateCheck2 = reconcileServiceUpdate(
+    baseService.id,
+    { canonicalPrice: "350000.00" },
+    [committedUpdate],
+    "APPROVED",
+  );
+  assert.equal(updateCheck2.outcome, "saved");
+
+  // 2. Service STATUS TOGGLE: unknown -> cancelStatusChange is blocked -> source-observed preserves confirmStatus & lock -> saved
+  const openedForStatus = openEditServiceDialogSession(
+    INITIAL_SERVICE_DIALOG_SESSION,
+    identity,
+    baseService,
+  );
+  const confirmingIdle = {
+    ...openedForStatus,
+    editor: openedForStatus.editor
+      ? { ...openedForStatus.editor, confirmStatus: "INACTIVE" as const }
+      : null,
+  };
+  // While NOT uncertain, cancelServiceStatusConfirmation clears confirmStatus.
+  const cancelledIdle = cancelServiceStatusConfirmation(confirmingIdle);
+  assert.equal(cancelledIdle.editor?.confirmStatus, null);
+
+  // Once uncertain, cancelServiceStatusConfirmation MUST be a no-op.
+  const statusUncertain = enterServiceUncertainSession(confirmingIdle, {
+    attemptIdentity: identity,
+    mode: "edit",
+    serviceId: baseService.id,
+    draft: serviceToDraft(baseService),
+    confirmStatus: "INACTIVE",
+    uncertain: {
+      kind: "status",
+      serviceId: baseService.id,
+      targetStatus: "INACTIVE",
+    },
+    error: UNKNOWN_SERVICE_ERROR,
+  });
+  const cancelBlocked = cancelServiceStatusConfirmation(statusUncertain);
+  assert.equal(cancelBlocked, statusUncertain);
+  assert.equal(cancelBlocked.editor?.confirmStatus, "INACTIVE");
+  assert.equal(cancelBlocked.editor?.uncertain?.kind, "status");
+  assert.notEqual(cancelBlocked.pendingUncertain, null);
+
+  // Reconcile Check #1 while source status is still ACTIVE -> source-observed keeps lock & confirmStatus.
+  assert.equal(
+    reconcileServiceUpdate(
+      baseService.id,
+      { status: "INACTIVE" },
+      [baseService],
+      "APPROVED",
+    ).outcome,
+    "source-observed",
+  );
+  const afterStatusCheck1 = keepServiceUncertainOnSourceObserved(
+    {
+      ...statusUncertain,
+      editor: statusUncertain.editor
+        ? { ...statusUncertain.editor, reconciling: true }
+        : null,
+    },
+    identity,
+    dialogLocale.reconcileStatusSourceObserved,
+  );
+  assert.equal(afterStatusCheck1.dialogOpen, true);
+  assert.equal(afterStatusCheck1.pendingUncertain?.uncertain.kind, "status");
+  assert.equal(afterStatusCheck1.pendingUncertain?.confirmStatus, "INACTIVE");
+  assert.equal(afterStatusCheck1.editor?.uncertain?.kind, "status");
+  assert.equal(afterStatusCheck1.editor?.confirmStatus, "INACTIVE");
+  assert.equal(afterStatusCheck1.editor?.reconciling, false);
+  assert.equal(afterStatusCheck1.editor?.statusError, null);
+  assert.equal(afterStatusCheck1.editor?.saveError, null);
+  assert.equal(
+    afterStatusCheck1.editor?.reconcileNote,
+    dialogLocale.reconcileStatusSourceObserved,
+  );
+  assert.equal(
+    afterStatusCheck1.pendingUncertain?.reconcileNote,
+    dialogLocale.reconcileStatusSourceObserved,
+  );
+
+  // Cancel remains blocked after source-observed and across close/reopen.
+  const closedStatus = closeServiceDialogSession(afterStatusCheck1);
+  const reopenedStatus = reopenPendingServiceUncertainSession(
+    closedStatus,
+    identity,
+  );
+  assert.equal(cancelServiceStatusConfirmation(reopenedStatus), reopenedStatus);
+  assert.equal(reopenedStatus.editor?.confirmStatus, "INACTIVE");
+
+  // Late DELETE commit lands -> Check #2 resolves to saved.
+  const committedStatus = makeService({ ...baseService, status: "INACTIVE" });
+  const statusCheck2 = reconcileServiceUpdate(
+    baseService.id,
+    { status: "INACTIVE" },
+    [committedStatus],
+    "APPROVED",
+  );
+  assert.equal(statusCheck2.outcome, "saved");
+
+  // Neutral reconcile locale strings never tell the user to immediately re-submit.
+  for (const note of [
+    dialogLocale.reconcileNoCandidateObserved,
+    dialogLocale.reconcileNoCandidateObservedLifecycle,
+    dialogLocale.reconcileUpdateLifecycleObserved,
+    dialogLocale.reconcileUpdateSourceObserved,
+    dialogLocale.reconcileStatusSourceObserved,
+  ]) {
+    assert.ok(note.trim().length > 0);
+    assert.doesNotMatch(note, /thử lại an toàn|thực hiện lại|gửi lại/i);
+  }
 });
