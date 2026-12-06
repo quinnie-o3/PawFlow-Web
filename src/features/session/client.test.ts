@@ -286,3 +286,161 @@ test("manualLogout flag is set on explicit logout and cleared by 401, acceptSess
     clearClient();
   }
 });
+
+test("Firefox LSNG race: logout-cleared BroadcastChannel clears session and bootstraps unauthenticated even while localStorage still returns stale logout marker", async () => {
+  const { logout, hasPendingLogout, connectSessionEvents } = await import(
+    "./client"
+  );
+  const oldFetch = globalThis.fetch;
+  const oldWindow = globalThis.window;
+  const oldBroadcastChannel = globalThis.BroadcastChannel;
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "navigator",
+  );
+
+  const postedMessages: unknown[] = [];
+  const channels: MockBroadcastChannel[] = [];
+
+  class MockBroadcastChannel {
+    name: string;
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    constructor(name: string) {
+      this.name = name;
+      channels.push(this);
+    }
+    postMessage(msg: unknown) {
+      postedMessages.push(msg);
+    }
+    close() {
+      const idx = channels.indexOf(this);
+      if (idx !== -1) channels.splice(idx, 1);
+    }
+  }
+
+  const storageListeners = new Set<(event: StorageEvent) => void>();
+  let staleMarker: string | null = null;
+  let bootstrapCalls = 0;
+
+  Object.defineProperty(globalThis, "BroadcastChannel", {
+    configurable: true,
+    value: MockBroadcastChannel,
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {},
+  });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: { origin: "https://app.example" },
+      localStorage: {
+        getItem: (key: string) =>
+          key === "pawflow.pending-logout" ? staleMarker : null,
+        setItem: (key: string, value: string) => {
+          if (key === "pawflow.pending-logout") staleMarker = value;
+        },
+        removeItem: (key: string) => {
+          if (key === "pawflow.pending-logout") staleMarker = null;
+        },
+      },
+      sessionStorage: { removeItem: () => {} },
+      addEventListener: (
+        type: string,
+        fn: (event: StorageEvent) => void,
+      ) => {
+        if (type === "storage") storageListeners.add(fn);
+      },
+      removeEventListener: (
+        type: string,
+        fn: (event: StorageEvent) => void,
+      ) => {
+        if (type === "storage") storageListeners.delete(fn);
+      },
+    },
+  });
+
+  const disconnect = connectSessionEvents();
+  try {
+    const channel = channels[0];
+    assert.ok(channel, "BroadcastChannel should be connected");
+    assert.equal(storageListeners.size, 1, "storage listener should be attached");
+
+    // 1. Verify successful logout() posts "ending" then dedicated "logout-cleared" (not generic "changed")
+    acceptSession(view("30"));
+    globalThis.fetch = async () => Response.json({ revoked: true });
+    assert.equal(await logout(), true);
+    assert.deepEqual(postedMessages, ["ending", "logout-cleared"]);
+
+    // 2. Simulate Tab 2 receiving "ending" while Tab 1's logout is in flight and localStorage holds stale generation
+    acceptSession(view("31"));
+    staleMarker = "generation-31";
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/api/bff/session")) {
+        bootstrapCalls++;
+        return Response.json({ generation: "generation-anon", user: null });
+      }
+      throw new Error(`Unexpected fetch: ${String(url)}`);
+    };
+
+    channel.onmessage?.({ data: "ending" });
+    assert.equal(hasPendingLogout(), true);
+    assert.equal(snapshot().status, "error");
+    assert.equal(bootstrapCalls, 0);
+
+    // 3. Uncertain-logout protection: generic "changed" while marker is still in localStorage MUST stay fenced
+    channel.onmessage?.({ data: "changed" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(hasPendingLogout(), true);
+    assert.equal(snapshot().status, "error");
+    assert.equal(bootstrapCalls, 0);
+
+    // 4. Firefox LSNG race: Tab 2 receives "logout-cleared" while localStorage.getItem still returns staleMarker
+    channel.onmessage?.({ data: "logout-cleared" });
+    assert.equal(hasPendingLogout(), false);
+    assert.equal(snapshot().status, "pending");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(bootstrapCalls, 1);
+    assert.equal(snapshot().status, "anonymous");
+    assert.equal(snapshot().session?.user, null);
+
+    // 5. Fallback storage listener: when ending=true and storage removal arrives, Tab 2 clears ending and bootstraps
+    acceptSession(view("32"));
+    staleMarker = "generation-32";
+    channel.onmessage?.({ data: "ending" });
+    assert.equal(hasPendingLogout(), true);
+    assert.equal(snapshot().status, "error");
+    staleMarker = null;
+    for (const listener of storageListeners) {
+      listener({
+        key: "pawflow.pending-logout",
+        newValue: null,
+      } as StorageEvent);
+    }
+    assert.equal(hasPendingLogout(), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(bootstrapCalls, 2);
+    assert.equal(snapshot().status, "anonymous");
+    assert.equal(snapshot().session?.user, null);
+  } finally {
+    disconnect();
+    assert.equal(
+      storageListeners.size,
+      0,
+      "disconnect should remove storage listener cleanly",
+    );
+    globalThis.fetch = oldFetch;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: oldWindow,
+    });
+    Object.defineProperty(globalThis, "BroadcastChannel", {
+      configurable: true,
+      value: oldBroadcastChannel,
+    });
+    if (navigatorDescriptor) {
+      Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+    }
+    clearClient();
+  }
+});

@@ -6,7 +6,22 @@ import { vi } from "@/lib/locale";
 import styles from "../staffBookings.module.css";
 
 const FOCUSABLE_SELECTOR =
-  'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
+  'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+
+function getFocusableControls(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (
+      el.hasAttribute("disabled") ||
+      el.getAttribute("aria-hidden") === "true" ||
+      el.tabIndex < 0 ||
+      el.closest("[hidden], [inert]")
+    ) {
+      return false;
+    }
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    return !style || (style.display !== "none" && style.visibility !== "hidden");
+  });
+}
 
 export default function StaffDialog({
   title,
@@ -36,7 +51,11 @@ export default function StaffDialog({
       if (dialog?.open && typeof dialog.close === "function") {
         dialog.close();
       }
-      if (trigger instanceof HTMLElement && trigger.isConnected) {
+      if (
+        trigger instanceof HTMLElement &&
+        trigger.isConnected &&
+        trigger !== document.body
+      ) {
         trigger.focus();
       } else {
         const fallback =
@@ -71,29 +90,21 @@ export default function StaffDialog({
       }}
       onKeyDown={(event) => {
         if (event.key !== "Tab") return;
-        const controls = Array.from(
-          event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        );
+        const controls = getFocusableControls(event.currentTarget);
         if (controls.length === 0) {
           event.preventDefault();
           return;
         }
-        const first = controls[0];
-        const last = controls[controls.length - 1];
+        event.preventDefault();
         const active = document.activeElement;
-        const inside = active instanceof HTMLElement && controls.includes(active);
-        if (!inside) {
-          event.preventDefault();
-          (event.shiftKey ? last : first)?.focus();
-          return;
-        }
-        if (
-          (event.shiftKey && active === first) ||
-          (!event.shiftKey && active === last)
-        ) {
-          event.preventDefault();
-          (event.shiftKey ? last : first)?.focus();
-        }
+        const idx = active instanceof HTMLElement ? controls.indexOf(active) : -1;
+        const next =
+          idx === -1
+            ? event.shiftKey
+              ? controls.length - 1
+              : 0
+            : (idx + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        controls[next]?.focus();
       }}
     >
       <div className={styles.dialogHeading}>

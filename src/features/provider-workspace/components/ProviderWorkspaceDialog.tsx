@@ -5,12 +5,22 @@ import { X } from "lucide-react";
 import { vi } from "@/lib/locale";
 import styles from "./ProviderWorkspace.module.css";
 
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+
 function getFocusableControls(root: HTMLElement): HTMLElement[] {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]):not(:disabled)',
-    ),
-  ).filter((element) => element.offsetParent !== null || element === document.activeElement);
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (
+      el.hasAttribute("disabled") ||
+      el.getAttribute("aria-hidden") === "true" ||
+      el.tabIndex < 0 ||
+      el.closest("[hidden], [inert]")
+    ) {
+      return false;
+    }
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    return !style || (style.display !== "none" && style.visibility !== "hidden");
+  });
 }
 
 export default function ProviderWorkspaceDialog({
@@ -49,6 +59,7 @@ export default function ProviderWorkspaceDialog({
       if (
         trigger instanceof HTMLElement &&
         trigger.isConnected &&
+        trigger !== document.body &&
         trigger.offsetParent !== null
       ) {
         trigger.focus();
@@ -77,26 +88,16 @@ export default function ProviderWorkspaceDialog({
           event.preventDefault();
           return;
         }
-        if (controls.length === 1) {
-          event.preventDefault();
-          controls[0].focus();
-          return;
-        }
-        const first = controls[0];
-        const last = controls[controls.length - 1];
+        event.preventDefault();
         const active = document.activeElement;
-        if (!(active instanceof HTMLElement) || !controls.includes(active)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-          return;
-        }
-        if (event.shiftKey && active === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && active === last) {
-          event.preventDefault();
-          first.focus();
-        }
+        const idx = active instanceof HTMLElement ? controls.indexOf(active) : -1;
+        const next =
+          idx === -1
+            ? event.shiftKey
+              ? controls.length - 1
+              : 0
+            : (idx + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        controls[next]?.focus();
       }}
       className={styles.dialog}
     >

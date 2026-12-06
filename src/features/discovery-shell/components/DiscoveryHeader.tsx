@@ -4,7 +4,7 @@ import { vi } from "@/lib/locale";
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Bell, CalendarDays, Menu, UserRound } from "lucide-react";
 import { useCatalogWorkspace } from "../CatalogWorkspace";
 import { useSession } from "../../session/SessionProvider";
@@ -15,6 +15,26 @@ export function Brand() { return <Link href="/discover" className={styles.brand}
 export default function DiscoveryHeader() {
   const workspace = useCatalogWorkspace(), session = useSession(), params = useSearchParams();
   const persona = params.getAll("catalog").length === 1 && params.get("catalog") === "demo" ? workspace.persona : session.session?.user?.role === "CUSTOMER" ? "customer" : "guest"; const path = usePathname(); const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function closeOutside(event: PointerEvent) {
+      if (event.target instanceof Node && menu.current?.open && !menu.current.contains(event.target)) {
+        menu.current.open = false;
+      }
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && menu.current?.open) {
+        event.preventDefault();
+        menu.current.open = false;
+        menu.current.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
   const nav = <><Link href="/discover" prefetch={false}>{vi.discovery.header.home}</Link><Link href="/discover#results" prefetch={false}>{vi.discovery.header.services}</Link><Link href="/discover" aria-current={path === "/discover" ? "page" : undefined}>{vi.discovery.header.providers}</Link><Link href="/bookings" prefetch={false}>{vi.discovery.header.booking}</Link><Link href="/account/pets" prefetch={false}>{vi.discovery.header.pets}</Link><span title={vi.discovery.header.contactUnavailable}><button disabled>{vi.discovery.header.contact}</button></span></>;
   return <header className={styles.header}>
     <a className={styles.skip} href="#discovery-content">{vi.discovery.header.skip}</a>
@@ -24,7 +44,7 @@ export default function DiscoveryHeader() {
         <span title={vi.discovery.header.notificationsDisconnected}><button disabled aria-label={vi.discovery.header.notificationsUnavailable}><Bell size={20} aria-hidden="true" /></button></span>
         {persona === "guest" ? <Link className={styles.login} href="/login" prefetch={false}><CalendarDays size={20} aria-hidden="true" />{vi.discovery.header.login}</Link> : <span className={styles.customer} aria-label={vi.discovery.header.customerLabel}><UserRound size={24} aria-hidden="true" /><span>{vi.discovery.header.customer}</span></span>}
         <span className={styles.language} title={vi.common.language.unavailable}><button disabled>VI / EN</button></span>
-        <details ref={menu} className={styles.mobileNav} onKeyDown={e => { if (e.key === "Escape" && menu.current?.open) { e.preventDefault(); menu.current.open = false; menu.current.querySelector("summary")?.focus(); } }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
+        <details ref={menu} className={styles.mobileNav} onKeyDown={e => { if (e.key === "Escape" && menu.current?.open) { e.preventDefault(); menu.current.open = false; menu.current.querySelector("summary")?.focus(); } }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
           <summary aria-label={vi.common.a11y.openNavigation}><Menu size={22} aria-hidden="true" /></summary><nav aria-label={vi.common.a11y.compactNavigation} onClick={() => { menu.current?.removeAttribute("open"); menu.current?.querySelector("summary")?.focus(); }}>{nav}</nav>
         </details>
       </div>

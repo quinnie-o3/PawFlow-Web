@@ -13,18 +13,37 @@ import { usePublicDiscovery } from "../hooks/usePublicDiscovery";
 import shell from "../../discovery-shell/shell.module.css";
 import styles from "../discovery.module.css";
 
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), a[href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+
+function getFocusableControls(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (
+      el.hasAttribute("disabled") ||
+      el.getAttribute("aria-hidden") === "true" ||
+      el.tabIndex < 0 ||
+      el.closest("[hidden], [inert]")
+    ) {
+      return false;
+    }
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    return !style || (style.display !== "none" && style.visibility !== "hidden");
+  });
+}
+
 function Filters({ state, close }: { state: ReturnType<typeof usePublicDiscovery>; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), title = useId(), description = useId(), t = vi.publicCatalog;
   const [location, setLocation] = useState(state.query.location), [price, setPrice] = useState(state.query.maxPrice), [rating, setRating] = useState(state.query.minRating);
-  useEffect(() => { const trigger = document.activeElement, overflow = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden"; const node = dialog.current; node?.showModal(); node?.querySelector<HTMLInputElement>("input")?.focus(); return () => { document.documentElement.style.overflow = overflow; node?.close(); if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus(); }; }, []);
+  useEffect(() => { const trigger = document.activeElement, overflow = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden"; const node = dialog.current; node?.showModal(); node?.querySelector<HTMLInputElement>("input")?.focus(); return () => { document.documentElement.style.overflow = overflow; node?.close(); if (trigger instanceof HTMLElement && trigger.isConnected && trigger !== document.body) trigger.focus(); }; }, []);
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby={title} aria-describedby={description} onCancel={e => { e.preventDefault(); close(); }} onKeyDown={event => {
     if (event.key !== "Tab") return;
-    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])"));
+    const controls = getFocusableControls(event.currentTarget);
     if (controls.length === 0) { event.preventDefault(); return; }
-    const first = controls[0], last = controls.at(-1), active = document.activeElement;
-    if (!(active instanceof HTMLElement) || !controls.includes(active)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); }
-    else if (event.shiftKey && active === first) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && active === last) { event.preventDefault(); first?.focus(); }
+    event.preventDefault();
+    const active = document.activeElement;
+    const idx = active instanceof HTMLElement ? controls.indexOf(active) : -1;
+    const next = idx === -1 ? (event.shiftKey ? controls.length - 1 : 0) : (idx + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+    controls[next]?.focus();
   }}>
     <form onSubmit={e => { e.preventDefault(); state.apply({ location, maxPrice: price, minRating: rating }); close(); }}>
       <div className={styles.dialogHeading}><h2 id={title}>{vi.discovery.filters.title}</h2><button type="button" onClick={close} aria-label={vi.discovery.filters.close}><X aria-hidden="true" /></button></div>
