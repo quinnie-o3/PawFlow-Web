@@ -72,11 +72,13 @@ export default function AccountSecurity() {
     setError(null);
     try {
       const result = await bffRequest("/auth/sessions", { signal: c.signal });
+      if (c.signal.aborted || request.current !== c) return;
       setDevices(decodeDevices(result.body));
     } catch (e) {
+      if (c.signal.aborted || request.current !== c) return;
       if (!isRequestCancelled(e)) setError(apiMessage(e));
     } finally {
-      if (!c.signal.aborted) setLoading(false);
+      if (!c.signal.aborted && request.current === c) setLoading(false);
     }
   }
   useEffect(() => {

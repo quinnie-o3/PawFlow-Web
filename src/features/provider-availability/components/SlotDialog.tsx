@@ -623,7 +623,7 @@ export default function SlotDialog({
                   <button
                     type="button"
                     className={styles.softButton}
-                    disabled={busy}
+                    disabled={busy || locked || editor.uncertain !== null}
                     onClick={onCancelStatusAction}
                   >
                     {locale.keep}

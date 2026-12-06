@@ -429,7 +429,7 @@ export default function ServiceDialog({
                   <button
                     type="button"
                     className={styles.softButton}
-                    disabled={busy}
+                    disabled={busy || hasUncertain || locked}
                     onClick={() => {
                       onCancelStatusChange();
                       window.requestAnimationFrame(() => {

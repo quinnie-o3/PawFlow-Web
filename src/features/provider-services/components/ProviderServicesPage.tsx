@@ -28,13 +28,15 @@ import {
   buildCreateServicePayload,
   buildServiceEditorFromPending,
   buildUpdateServicePatch,
+  cancelServiceStatusConfirmation,
   closeServiceDialogSession,
   enterServiceUncertainSession,
   filterServices,
   hasServiceDraftChanges,
   isServiceCategoryInactive,
-  keepServiceCreateStillUnknown,
+  keepServiceCreateNoCandidateObserved,
   keepServiceUncertainOnLifecycleLock,
+  keepServiceUncertainOnSourceObserved,
   openCreateServiceDialogSession,
   openEditServiceDialogSession,
   reconcileServiceCreate,
@@ -368,18 +370,16 @@ export default function ProviderServicesPage() {
 
   function cancelStatusChange() {
     if (submittingRef.current) return;
-    setDialogSession((current) =>
-      current.editor
-        ? {
-            ...current,
-            editor: {
-              ...current.editor,
-              confirmStatus: null,
-              statusError: null,
-            },
-          }
-        : current,
-    );
+    setDialogSession((current) => {
+      if (
+        !current.editor ||
+        current.editor.uncertain !== null ||
+        current.pendingUncertain !== null
+      ) {
+        return current;
+      }
+      return cancelServiceStatusConfirmation(current);
+    });
   }
 
   function handleClearFilters() {
@@ -1126,15 +1126,15 @@ export default function ProviderServicesPage() {
         }
         // R3: absence in GET /services/mine never proves an earlier POST stopped
         // (even if the facility is now REJECTED or SUSPENDED); keep pendingUncertain locked!
-        const stillUnknownNote =
+        const noCandidateNote =
           approvalStatus === "REJECTED" || approvalStatus === "SUSPENDED"
-            ? vi.provider.services.dialog.reconcileStillUnknownLifecycle
-            : vi.provider.services.dialog.reconcileStillUnknown;
+            ? vi.provider.services.dialog.reconcileNoCandidateObservedLifecycle
+            : vi.provider.services.dialog.reconcileNoCandidateObserved;
         setDialogSession((current) =>
-          keepServiceCreateStillUnknown(
+          keepServiceCreateNoCandidateObserved(
             current,
             attemptIdentity,
-            stillUnknownNote,
+            noCandidateNote,
           ),
         );
         return;
@@ -1171,32 +1171,18 @@ export default function ProviderServicesPage() {
               current,
               attemptIdentity,
               lifecycleErrorInfo(result.approvalStatus),
-              vi.provider.services.dialog.reconcileUpdateStillUnknownLifecycle,
+              vi.provider.services.dialog.reconcileUpdateLifecycleObserved,
             ),
           );
           return;
         }
-        setDialogSession((current) => {
-          const baseEditor =
-            current.editor && current.editor.identity === attemptIdentity
-              ? current.editor
-              : current.pendingUncertain &&
-                  current.pendingUncertain.identity === attemptIdentity
-                ? buildServiceEditorFromPending(current.pendingUncertain)
-                : null;
-          if (!baseEditor) return INITIAL_SERVICE_DIALOG_SESSION;
-          return {
-            dialogOpen: true,
-            pendingUncertain: null,
-            editor: {
-              ...baseEditor,
-              reconciling: false,
-              uncertain: null,
-              saveError: null,
-              reconcileNote: vi.provider.services.dialog.reconcileNotSaved,
-            },
-          };
-        });
+        setDialogSession((current) =>
+          keepServiceUncertainOnSourceObserved(
+            current,
+            attemptIdentity,
+            vi.provider.services.dialog.reconcileUpdateSourceObserved,
+          ),
+        );
         return;
       }
 
@@ -1255,33 +1241,18 @@ export default function ProviderServicesPage() {
             current,
             attemptIdentity,
             lifecycleErrorInfo(statusResult.approvalStatus),
-            vi.provider.services.dialog.reconcileUpdateStillUnknownLifecycle,
+            vi.provider.services.dialog.reconcileUpdateLifecycleObserved,
           ),
         );
         return;
       }
-      setDialogSession((current) => {
-        const baseEditor =
-          current.editor && current.editor.identity === attemptIdentity
-            ? current.editor
-            : current.pendingUncertain &&
-                current.pendingUncertain.identity === attemptIdentity
-              ? buildServiceEditorFromPending(current.pendingUncertain)
-              : null;
-        if (!baseEditor) return INITIAL_SERVICE_DIALOG_SESSION;
-        return {
-          dialogOpen: true,
-          pendingUncertain: null,
-          editor: {
-            ...baseEditor,
-            reconciling: false,
-            uncertain: null,
-            statusError: null,
-            reconcileNote:
-              vi.provider.services.dialog.reconcileStatusNotSaved,
-          },
-        };
-      });
+      setDialogSession((current) =>
+        keepServiceUncertainOnSourceObserved(
+          current,
+          attemptIdentity,
+          vi.provider.services.dialog.reconcileStatusSourceObserved,
+        ),
+      );
     } finally {
       submittingRef.current = false;
     }
