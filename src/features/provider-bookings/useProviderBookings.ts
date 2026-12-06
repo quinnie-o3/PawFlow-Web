@@ -108,6 +108,7 @@ export function useProviderBookings() {
   } = profileState;
   const { canFetchPrivate, identity, resetPrivateState, hidePrivateData } =
     sessionBoundary;
+  const isProfileNotFound = profileStatus === "not-found";
 
   const [listState, setListState] = useState<BookingListLoadState>(EMPTY_LIST);
   const [selectionState, setSelectionState] =
@@ -233,13 +234,13 @@ export function useProviderBookings() {
       identity,
       canFetch: canFetchPrivate,
       selectedBookingId,
-      profileNotFound: profileStatus === "not-found",
+      profileNotFound: isProfileNotFound,
     });
   }, [
     canFetchPrivate,
     getDetailLoader,
     identity,
-    profileStatus,
+    isProfileNotFound,
     selectedBookingId,
   ]);
 
@@ -383,7 +384,7 @@ export function useProviderBookings() {
 
   // Initial list fetch when an owner session is ready and profile is not missing.
   useEffect(() => {
-    if (!canFetchPrivate || !identity || profileStatus === "not-found") {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
       listControllerRef.current?.abort();
       listControllerRef.current = null;
       return;
@@ -461,7 +462,7 @@ export function useProviderBookings() {
         listControllerRef.current = null;
       }
     };
-  }, [canFetchPrivate, identity, profileStatus, markNotFound, applyCooldown]);
+  }, [canFetchPrivate, identity, isProfileNotFound, markNotFound, applyCooldown]);
 
   const fetchBookingDetail = useCallback(
     (bookingId: string): Promise<FetchBookingDetailResult> => {

@@ -9,7 +9,7 @@ const benefits = [
 
 export default function LoginSidePanel() {
   return (
-    <aside className="relative h-[min(770px,calc(100vw+180px))] min-h-[620px] overflow-hidden rounded-[20px] bg-[#70b2c0] p-10 text-white sm:h-[670px] lg:h-[min(770px,calc(100vh-48px))]" aria-label={vi.auth.introductionLabel}>
+    <aside className="relative h-[min(770px,calc(100vw+180px))] min-h-[620px] overflow-hidden rounded-[20px] bg-[#70b2c0] p-10 text-white sm:h-[670px] lg:h-auto lg:min-h-[min(770px,calc(100vh-48px))]" aria-label={vi.auth.introductionLabel}>
       <h2 className="relative z-[1] max-w-[330px] text-[26px] font-bold uppercase leading-[36px]">{vi.auth.login.introduction.title}</h2>
       <p className="relative z-[1] mt-[16px] max-w-[320px] text-[14px] leading-[18px]">{vi.auth.login.introduction.description}</p>
 

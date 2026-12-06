@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
 import { ApiError } from "../../lib/api/errors";
 import {
   classifyProviderError,
@@ -8,6 +9,8 @@ import {
   type ProviderBookingStatus,
 } from "../provider-workspace/liveApi";
 import { getProviderLifecyclePermissions } from "../provider-workspace/lifecycle";
+import type { ProviderProfileLoadStatus } from "../provider-workspace/useProviderProfile";
+import { useProviderBookings } from "./useProviderBookings";
 import {
   EMPTY_BOOKING_DETAIL,
   EMPTY_BOOKING_DRAFT,
@@ -735,4 +738,346 @@ test("503 detail recovery Case 3: explicit closeSelection and booking switch abo
   assert.equal(res202.ok, true);
   assert.equal(loader.getSnapshot().state.bookingId, "202");
   assert.equal(loader.getSnapshot().state.status, "ready");
+});
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function createUseProviderBookingsTestHarness() {
+  assert.equal(typeof useProviderBookings, "function");
+  const req = createRequire(__filename);
+  const hookPath = req.resolve("./useProviderBookings");
+  const reactPath = req.resolve("react");
+  const profilePath = req.resolve("../provider-workspace/useProviderProfile");
+  const liveApiPath = req.resolve("../provider-workspace/liveApi");
+
+  const savedCache = new Map<string, NodeJS.Module | undefined>([
+    [hookPath, req.cache[hookPath]],
+    [reactPath, req.cache[reactPath]],
+    [profilePath, req.cache[profilePath]],
+    [liveApiPath, req.cache[liveApiPath]],
+  ]);
+
+  const hooks: unknown[] = [];
+  let cursor = 0;
+  const pendingEffects: Array<{
+    slot: number;
+    effect: () => void | (() => void);
+    deps?: readonly unknown[];
+  }> = [];
+
+  function depsChanged(
+    prev: readonly unknown[] | undefined,
+    next: readonly unknown[] | undefined,
+  ): boolean {
+    if (!prev || !next || prev.length !== next.length) return true;
+    for (let i = 0; i < next.length; i++) {
+      if (!Object.is(prev[i], next[i])) return true;
+    }
+    return false;
+  }
+
+  const fakeReact = {
+    useState<T>(initial: T | (() => T)) {
+      const idx = cursor++;
+      if (!(idx in hooks)) {
+        hooks[idx] =
+          typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hooks[idx] =
+          typeof next === "function"
+            ? (next as (prev: T) => T)(hooks[idx] as T)
+            : next;
+      };
+      return [hooks[idx] as T, setState] as const;
+    },
+    useRef<T>(initial: T) {
+      const idx = cursor++;
+      if (!(idx in hooks)) {
+        hooks[idx] = { current: initial };
+      }
+      return hooks[idx] as { current: T };
+    },
+    useMemo<T>(factory: () => T, deps?: readonly unknown[]) {
+      const idx = cursor++;
+      const entry = hooks[idx] as
+        | { value: T; deps?: readonly unknown[] }
+        | undefined;
+      if (!entry || depsChanged(entry.deps, deps)) {
+        const value = factory();
+        hooks[idx] = { value, deps };
+        return value;
+      }
+      return entry.value;
+    },
+    useCallback<T extends (...args: never[]) => unknown>(
+      fn: T,
+      deps?: readonly unknown[],
+    ) {
+      return fakeReact.useMemo(() => fn, deps);
+    },
+    useEffect(effect: () => void | (() => void), deps?: readonly unknown[]) {
+      const idx = cursor++;
+      pendingEffects.push({ slot: idx, effect, deps });
+    },
+  };
+
+  function flushEffects() {
+    while (pendingEffects.length > 0) {
+      const next = pendingEffects.shift()!;
+      const prev = hooks[next.slot] as
+        | { deps?: readonly unknown[]; cleanup?: void | (() => void) }
+        | undefined;
+      if (!prev || depsChanged(prev.deps, next.deps)) {
+        if (typeof prev?.cleanup === "function") prev.cleanup();
+        const cleanup = next.effect();
+        hooks[next.slot] = { deps: next.deps, cleanup };
+      }
+    }
+  }
+
+  function unmountEffects() {
+    for (const entry of hooks) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        "cleanup" in entry &&
+        typeof (entry as { cleanup?: unknown }).cleanup === "function"
+      ) {
+        (entry as { cleanup: () => void }).cleanup();
+      }
+    }
+  }
+
+  const boundary = {
+    mode: "owner" as const,
+    canFetchPrivate: true,
+    identity: "gen-1:30:PROVIDER_OWNER" as string | null,
+    resetPrivateState: false,
+    hidePrivateData: false,
+    lockActions: false,
+    closeDialog: false,
+  };
+  let profileStatus: ProviderProfileLoadStatus = "loading";
+  const markNotFound = () => {
+    profileStatus = "not-found";
+  };
+  const reloadProfile = async () => ({
+    ok: false as const,
+    aborted: true as const,
+  });
+
+  const requests: Array<{
+    signal?: AbortSignal;
+    deferred: ReturnType<typeof createDeferred<ProviderBooking[]>>;
+  }> = [];
+  let bookingsCalls = 0;
+  let bookingsAborts = 0;
+
+  const realLiveApi = req(liveApiPath) as Record<string, unknown>;
+  const stubModule = (id: string, exportsObj: unknown) => {
+    req.cache[id] = {
+      id,
+      filename: id,
+      loaded: true,
+      exports: exportsObj,
+      children: [],
+      paths: [],
+      path: id,
+      isPreloading: false,
+      require: req,
+    } as unknown as NodeJS.Module;
+  };
+
+  delete req.cache[hookPath];
+  stubModule(reactPath, fakeReact);
+  stubModule(profilePath, {
+    useProviderProfile: () => ({
+      sessionBoundary: { ...boundary },
+      owner: null,
+      status: profileStatus,
+      profile: null,
+      permissions: null,
+      reloading: false,
+      error: null,
+      refreshError: null,
+      reload: reloadProfile,
+      applyProfile: () => {},
+      markNotFound,
+    }),
+  });
+  stubModule(liveApiPath, {
+    ...realLiveApi,
+    listProviderBookings: (options?: { signal?: AbortSignal }) => {
+      bookingsCalls++;
+      const deferred = createDeferred<ProviderBooking[]>();
+      options?.signal?.addEventListener("abort", () => {
+        bookingsAborts++;
+      });
+      requests.push({ signal: options?.signal, deferred });
+      return deferred.promise;
+    },
+  });
+
+  const loaded = req(hookPath) as {
+    useProviderBookings: typeof useProviderBookings;
+  };
+
+  const render = () => {
+    cursor = 0;
+    const result = loaded.useProviderBookings();
+    flushEffects();
+    return result;
+  };
+
+  const dispose = () => {
+    unmountEffects();
+    for (const [key, mod] of savedCache) {
+      if (mod) req.cache[key] = mod;
+      else delete req.cache[key];
+    }
+  };
+
+  return {
+    boundary,
+    getProfileStatus: () => profileStatus,
+    setProfileStatus: (next: ProviderProfileLoadStatus) => {
+      profileStatus = next;
+    },
+    getCalls: () => bookingsCalls,
+    getAborts: () => bookingsAborts,
+    requests,
+    render,
+    dispose,
+  };
+}
+
+test("FE-039 useProviderBookings mount dedup: 1 call across loading -> ready -> error, aborts on not-found, and refetches once on recovery", async () => {
+  const h = createUseProviderBookingsTestHarness();
+  try {
+    // (a) Initial mount with profileStatus="loading" -> 1 call, 0 abort
+    h.render();
+    assert.equal(h.getCalls(), 1);
+    assert.equal(h.getAborts(), 0);
+    assert.equal(h.requests[0].signal?.aborted, false);
+
+    // (b) profileStatus transitions loading -> ready -> still 1 call, 0 abort
+    h.setProfileStatus("ready");
+    h.render();
+    assert.equal(h.getCalls(), 1);
+    assert.equal(h.getAborts(), 0);
+    assert.equal(h.requests[0].signal?.aborted, false);
+
+    // (c) profileStatus transitions ready -> error -> still 1 call, 0 abort
+    h.setProfileStatus("error");
+    h.render();
+    assert.equal(h.getCalls(), 1);
+    assert.equal(h.getAborts(), 0);
+    assert.equal(h.requests[0].signal?.aborted, false);
+
+    // Return to ready before testing ready -> not-found -> still 1 call, 0 abort
+    h.setProfileStatus("ready");
+    h.render();
+    assert.equal(h.getCalls(), 1);
+    assert.equal(h.getAborts(), 0);
+
+    // (d) profileStatus transitions ready -> not-found -> aborts=1, 0 new call
+    h.setProfileStatus("not-found");
+    h.render();
+    assert.equal(h.getCalls(), 1);
+    assert.equal(h.getAborts(), 1);
+    assert.equal(h.requests[0].signal?.aborted, true);
+
+    // (e) profileStatus transitions not-found -> ready -> refetches exactly once (calls=2)
+    h.setProfileStatus("ready");
+    h.render();
+    assert.equal(h.getCalls(), 2);
+    assert.equal(h.getAborts(), 1);
+    assert.equal(h.requests[1].signal?.aborted, false);
+
+    const freshBooking = makeBooking({ id: "90071992547409961" });
+    h.requests[1].deferred.resolve([freshBooking]);
+    await Promise.resolve();
+    await Promise.resolve();
+    const state = h.render();
+    assert.equal(state.listStatus, "ready");
+    assert.deepEqual(
+      state.bookings.map((b) => b.id),
+      ["90071992547409961"],
+    );
+  } finally {
+    h.dispose();
+  }
+});
+
+test("FE-039/FE-053 useProviderBookings aborts in-flight fetch and isolates late responses on identity switch and resetPrivateState", async () => {
+  const h = createUseProviderBookingsTestHarness();
+  try {
+    const bookingA = makeBooking({ id: "90071992547409951" });
+    const bookingB = makeBooking({ id: "90071992547409952" });
+
+    // Mount under identity A
+    h.render();
+    assert.equal(h.getCalls(), 1);
+    assert.equal(h.getAborts(), 0);
+
+    // (f1) Switch identity A -> B: aborts in-flight request A and fetches for B
+    h.boundary.identity = "gen-2:31:PROVIDER_OWNER";
+    h.render();
+    assert.equal(h.getAborts(), 1);
+    assert.equal(h.requests[0].signal?.aborted, true);
+    assert.equal(h.getCalls(), 2);
+    assert.equal(h.requests[1].signal?.aborted, false);
+
+    // Late resolution from identity A must be ignored and never leak into identity B
+    h.requests[0].deferred.resolve([bookingA]);
+    await Promise.resolve();
+    await Promise.resolve();
+    const midState = h.render();
+    assert.equal(midState.listStatus, "loading");
+    assert.deepEqual(midState.bookings, []);
+
+    // Resolving identity B populates only B
+    h.requests[1].deferred.resolve([bookingB]);
+    await Promise.resolve();
+    await Promise.resolve();
+    const readyB = h.render();
+    assert.equal(readyB.listStatus, "ready");
+    assert.deepEqual(
+      readyB.bookings.map((b) => b.id),
+      ["90071992547409952"],
+    );
+
+    // Start a fresh in-flight fetch on identity C, then trigger resetPrivateState=true (401/logout)
+    h.boundary.identity = "gen-3:32:PROVIDER_OWNER";
+    h.render();
+    assert.equal(h.getCalls(), 3);
+    assert.equal(h.requests[2].signal?.aborted, false);
+
+    // (f2) resetPrivateState=true aborts in-flight fetch, purges private state, and isolates late response
+    h.boundary.canFetchPrivate = false;
+    h.boundary.identity = null;
+    h.boundary.resetPrivateState = true;
+    h.boundary.hidePrivateData = true;
+    h.render();
+    assert.equal(h.requests[2].signal?.aborted, true);
+    assert.equal(h.getCalls(), 3);
+
+    h.requests[2].deferred.resolve([bookingA]);
+    await Promise.resolve();
+    await Promise.resolve();
+    const afterReset = h.render();
+    assert.equal(afterReset.listStatus, "idle");
+    assert.deepEqual(afterReset.bookings, []);
+  } finally {
+    h.dispose();
+  }
 });

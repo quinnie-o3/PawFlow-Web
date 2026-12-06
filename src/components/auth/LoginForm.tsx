@@ -55,8 +55,8 @@ export default function LoginForm() {
       <div>
         <AuthSessionNotice />
         <div className="relative">
-          <h1 className="pr-12 text-[clamp(26px,2.23vw,32px)] font-bold leading-[48px] text-[var(--accent-hover)]">{vi.auth.login.title}</h1>
-          <Image aria-hidden="true" src="/union.png" alt="" width={54} height={47} className="absolute right-[60px] top-0 h-[47px] w-[54px] object-contain" preload />
+          <h1 className="pr-16 sm:pr-12 lg:pr-16 xl:pr-12 text-[clamp(26px,2.23vw,32px)] font-bold leading-[48px] text-[var(--accent-hover)]">{vi.auth.login.title}</h1>
+          <Image aria-hidden="true" src="/union.png" alt="" width={54} height={47} className="absolute right-0 sm:right-[60px] lg:right-0 xl:right-[60px] top-0 h-[47px] w-[54px] object-contain" preload />
         </div>
         <p className="mt-[15px] max-w-[470px] text-[16px] leading-[22px] text-[var(--text-secondary)]">{vi.auth.login.description}</p>
       </div>
