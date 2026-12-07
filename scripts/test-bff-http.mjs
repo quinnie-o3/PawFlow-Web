@@ -65,6 +65,74 @@ globalThis.fetch = async (url, init) => {
     );
   if (endpoint.endsWith("/users/me"))
     return Response.json({ ...user, accessToken: "must never reach browser" });
+  if (endpoint.endsWith("/notifications/unread-count"))
+    return Response.json({ unreadCount: 2, recipientUserId: "42" });
+  if (endpoint.endsWith("/notifications/read-all"))
+    return Response.json({ markedCount: 2, unreadCount: 0, internal: true });
+  if (endpoint.endsWith("/notifications/15/read"))
+    return Response.json({
+      id: "15",
+      type: "BOOKING_CONFIRMED",
+      title: "Booking confirmed",
+      body: "Confirmed",
+      payload: {},
+      target: { type: "BOOKING", id: "42" },
+      isRead: true,
+      readAt: "2026-12-07T10:00:00.000Z",
+      createdAt: "2026-12-07T09:00:00.000Z",
+      recipientUserId: "42",
+    });
+  if (endpoint.endsWith("/notifications/15"))
+    return Response.json({
+      id: "15",
+      type: "BOOKING_CONFIRMED",
+      title: "Booking confirmed",
+      body: "Confirmed",
+      payload: {},
+      target: { type: "BOOKING", id: "42" },
+      isRead: false,
+      readAt: null,
+      createdAt: "2026-12-07T09:00:00.000Z",
+      recipientUserId: "42",
+    });
+  if (endpoint.endsWith("/notifications"))
+    return Response.json({
+      items: [
+        {
+          id: "15",
+          type: "BOOKING_CONFIRMED",
+          title: "Booking confirmed",
+          body: "Confirmed",
+          payload: {},
+          target: { type: "BOOKING", id: "42" },
+          isRead: false,
+          readAt: null,
+          createdAt: "2026-12-07T09:00:00.000Z",
+          recipientUserId: "42",
+          eventKey: "secret-event",
+        },
+      ],
+      meta: {
+        page: 1,
+        limit: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+      query: { status: "all", maxId: "15" },
+    });
+  if (endpoint.endsWith("/notification-preferences")) {
+    const parsed = init.body ? JSON.parse(String(init.body)) : {};
+    const enabled = init.method === "PATCH" ? parsed.pushEnabled === true : false;
+    return Response.json({
+      pushEnabled: enabled,
+      pushEnabledAt: enabled ? "2026-12-07T10:00:00.000Z" : null,
+      pushAvailable: false,
+      updatedAt: enabled ? "2026-12-07T10:00:00.000Z" : null,
+      userId: "42",
+    });
+  }
   if (endpoint.endsWith("/auth/logout"))
     return new Response(null, { status: 204 });
   throw new Error("Unexpected upstream operation");
@@ -173,6 +241,113 @@ try {
   assert.equal(calls.length, count);
   console.log(
     "PASS response projection, operation/field allowlist and generation fence",
+  );
+  // Notifications & Push Preferences (Cluster 7A) BFF policy checks
+  const notifList = await handleBff(
+    new Request("https://app.example/api/bff/notifications?page=1&limit=20&status=all", {
+      method: "GET",
+      headers: { cookie, "x-bff-generation": generation },
+    }),
+    "notifications",
+  );
+  assert.equal(notifList.status, 200);
+  assert.match(notifList.headers.get("cache-control"), /no-store/);
+  assert.equal(notifList.headers.get("vary"), "Cookie");
+  const notifListText = await notifList.text();
+  assert(!notifListText.includes("recipientUserId"));
+  assert(!notifListText.includes("eventKey"));
+
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/notifications?page=0", {
+          method: "GET",
+          headers: { cookie, "x-bff-generation": generation },
+        }),
+        "notifications",
+      )
+    ).status,
+    400,
+  );
+  const unreadRes = await request("notifications/unread-count", "GET");
+  assert.equal(unreadRes.status, 200);
+  assert.deepEqual(await unreadRes.json(), { unreadCount: 2 });
+
+  const detailRes = await request("notifications/15", "GET");
+  assert.equal(detailRes.status, 200);
+  assert(!(await detailRes.text()).includes("recipientUserId"));
+
+  const markReadRes = await handleBff(
+    new Request("https://app.example/api/bff/notifications/15/read", {
+      method: "PATCH",
+      headers: {
+        origin: "https://app.example",
+        "sec-fetch-site": "same-origin",
+        cookie,
+        "x-bff-generation": generation,
+      },
+    }),
+    "notifications/15/read",
+  );
+  assert.equal(markReadRes.status, 200);
+  assert.equal((await markReadRes.json()).isRead, true);
+
+  assert.equal(
+    (
+      await request(
+        "notifications/15/read",
+        "PATCH",
+        {},
+        { origin: "https://evil.example" },
+      )
+    ).status,
+    403,
+  );
+
+  const readAllRes = await request("notifications/read-all", "PATCH", {
+    upToId: "15",
+  });
+  assert.equal(readAllRes.status, 200);
+  assert.deepEqual(await readAllRes.json(), { markedCount: 2, unreadCount: 0 });
+  assert.equal(
+    (await request("notifications/read-all", "PATCH", { upToId: "0" })).status,
+    400,
+  );
+
+  const prefGet = await request("notification-preferences", "GET");
+  assert.equal(prefGet.status, 200);
+  assert.deepEqual(await prefGet.json(), {
+    pushEnabled: false,
+    pushEnabledAt: null,
+    pushAvailable: false,
+    updatedAt: null,
+  });
+  const prefPatch = await request("notification-preferences", "PATCH", {
+    pushEnabled: true,
+  });
+  assert.equal(prefPatch.status, 200);
+  const prefPatchJson = await prefPatch.json();
+  assert.equal(prefPatchJson.pushEnabled, true);
+  assert.equal(prefPatchJson.userId, undefined);
+  assert.equal(
+    (
+      await request("notification-preferences", "PATCH", {
+        pushEnabled: "true",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await request("notification-preferences", "PATCH", {
+        pushEnabled: true,
+        userId: "99",
+      })
+    ).status,
+    400,
+  );
+  console.log(
+    "PASS 7 notification & preference BFF routes enforce validation, CSRF and projection",
   );
   mode = "reject";
   const before = calls.length;

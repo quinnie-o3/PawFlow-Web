@@ -24,13 +24,20 @@ function getFocusableControls(root: HTMLElement): HTMLElement[] {
   });
 }
 
-export default function DashboardDialog({ title, children, onClose }: {
+export default function DashboardDialog({ title, subtitle, children, onClose }: {
   title: string;
+  subtitle?: string | null;
   children: ReactNode;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const resolvedSubtitle =
+    subtitle === undefined
+      ? vi.provider.dashboard.dialog.mockFacility
+      : subtitle && subtitle.trim().length > 0
+        ? subtitle
+        : null;
 
   useEffect(() => {
     const dialog = ref.current;
@@ -67,7 +74,9 @@ export default function DashboardDialog({ title, children, onClose }: {
         <h2 id={titleId} className="text-[20px] font-bold leading-[26px]">{title}</h2>
         <button type="button" onClick={onClose} autoFocus aria-label={vi.common.actions.close} title={vi.common.actions.close} className={`${styles.dialogClose} flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-[var(--surface-primary)] text-[var(--accent-hover)]`}><X aria-hidden="true" focusable="false" size={20} strokeWidth={2} /></button>
       </div>
-      <p className="mt-2 text-[12px] leading-4 text-[var(--text-muted)]">{vi.provider.dashboard.dialog.mockFacility}</p>
+      {resolvedSubtitle && (
+        <p className="mt-2 text-[12px] leading-4 text-[var(--text-muted)]">{resolvedSubtitle}</p>
+      )}
       <div className="mt-5 text-[14px] leading-5">{children}</div>
     </dialog>
   );

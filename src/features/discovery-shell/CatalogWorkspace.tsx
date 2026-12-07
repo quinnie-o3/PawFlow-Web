@@ -73,8 +73,25 @@ export default function CatalogWorkspace({ children }: { children: ReactNode }) 
   </Context.Provider>;
 }
 
+function isLiveCustomerRoute(path: string): boolean {
+  return (
+    path === "/discover" ||
+    path.startsWith("/providers/") ||
+    path === "/notifications" ||
+    path.startsWith("/notifications/") ||
+    path === "/bookings" ||
+    path.startsWith("/bookings/")
+  );
+}
+
 function DemoTools({ children }: { children: ReactNode }) {
   const path = usePathname(), params = useSearchParams();
-  if ((path === "/discover" || path.startsWith("/providers/")) && !(params.getAll("catalog").length === 1 && params.get("catalog") === "demo")) return null;
+  const isCatalogDemo = params.getAll("catalog").length === 1 && params.get("catalog") === "demo";
+  const fromInbox = params.getAll("fromInbox");
+  const isDemoBookingFromInbox =
+    (path === "/bookings" || path.startsWith("/bookings/")) &&
+    fromInbox.length === 1 &&
+    /^[1-9]\d*$/.test(fromInbox[0] ?? "");
+  if (isLiveCustomerRoute(path) && !isCatalogDemo && !isDemoBookingFromInbox) return null;
   return children;
 }

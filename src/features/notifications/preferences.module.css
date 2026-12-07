@@ -1,0 +1,269 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #e4d7ee;
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.6;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.headingGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: var(--accent-hover, #410075);
+}
+
+.description {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #555);
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.statusOn {
+  background: #e6f6ee;
+  color: #16653d;
+}
+
+.statusOff {
+  background: #f3eff7;
+  color: var(--text-secondary, #555);
+}
+
+.controlRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid #eee6f5;
+  border-radius: 10px;
+  background: #fbf8ff;
+}
+
+.controlMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.controlLabel {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.timestamps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-muted, #666);
+}
+
+.switchButton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #d5bfe9;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent-hover, #410075);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.switchButton[aria-checked="true"] {
+  background: var(--accent-hover, #410075);
+  border-color: var(--accent-hover, #410075);
+  color: #fff;
+}
+
+.switchButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.switchButton:focus-visible,
+.retryButton:focus-visible {
+  outline: 3px solid var(--accent, #7e22ce);
+  outline-offset: 3px;
+}
+
+.track {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: #d6cbe2;
+  transition: background-color 140ms ease;
+}
+
+.switchButton[aria-checked="true"] .track {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 140ms ease;
+}
+
+.switchButton[aria-checked="true"] .thumb {
+  transform: translateX(16px);
+}
+
+.noticeBox,
+.warningBox,
+.errorBox,
+.successBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.noticeBox svg,
+.warningBox svg,
+.errorBox svg,
+.successBox svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.noticeBox {
+  background: #f5effb;
+  border: 1px solid #dbc4f5;
+  color: #3f1566;
+}
+
+.warningBox {
+  background: #fff8eb;
+  border: 1px solid #f0d49c;
+  color: #7c4a03;
+}
+
+.errorBox {
+  background: #fff1f1;
+  border: 1px solid #f1bfc5;
+  color: #971d32;
+  flex-direction: column;
+}
+
+.successBox {
+  background: #eef9f2;
+  border: 1px solid #b5e2c7;
+  color: #16653d;
+}
+
+.noticeContent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.noticeContent strong {
+  font-weight: 700;
+}
+
+.noticeContent p {
+  margin: 0;
+}
+
+.statusText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--accent-hover, #410075);
+}
+
+.retryButton {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #dbc4f5;
+  border-radius: 8px;
+  background: #fbf8ff;
+  color: var(--accent-hover, #410075);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retryButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+
+  .controlRow {
+    padding: 12px;
+  }
+}

@@ -12,6 +12,7 @@ import { useSession } from "./SessionProvider";
 import { isRequestCancelled } from "../../lib/api/errors";
 import CustomerDialog from "../customer-shell/components/CustomerDialog";
 import VerificationResend from "./VerificationResend";
+import NotificationPreferencesCard from "../notifications/NotificationPreferencesCard";
 import styles from "../customer-account/account.module.css";
 import ui from "../customer-shell/customerShell.module.css";
 
@@ -222,6 +223,7 @@ export default function AccountSecurity() {
           Tải lại danh sách phiên
         </button>
       </section>
+      <NotificationPreferencesCard />
       {password && session.session?.user && (
         <CustomerDialog
           title="Đổi mật khẩu"

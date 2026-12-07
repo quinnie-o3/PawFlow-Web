@@ -14,6 +14,18 @@ import styles from "../customerShell.module.css";
 
 function ShellNotice({ path }: { path: string }) {
   const searchParams = useSearchParams();
+  if (path === "/notifications" || path.startsWith("/notifications/")) {
+    const isDemo =
+      searchParams.getAll("catalog").length === 1 &&
+      searchParams.get("catalog") === "demo";
+    if (!isDemo) return null;
+    return (
+      <p className={styles.mockNotice}>
+        <Info aria-hidden="true" size={16} />
+        <span>{vi.customer.shell.mockNotice}</span>
+      </p>
+    );
+  }
   let notice: string;
   if (path.startsWith("/account")) {
     notice = vi.customer.shell.accountNotice;

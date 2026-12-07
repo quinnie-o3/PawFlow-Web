@@ -691,6 +691,165 @@ function adminErrorCode(path: string, error: ApiError): string | null {
   return null;
 }
 
+const NOTIFICATION_READ_FILTERS = new Set(["all", "unread", "read"]);
+const NOTIFICATION_TYPES_SET = new Set([
+  "BOOKING_CREATED",
+  "BOOKING_CONFIRMED",
+  "BOOKING_REJECTED",
+  "BOOKING_CANCELLED",
+  "BOOKING_COMPLETED",
+  "BOOKING_NO_SHOW",
+  "PAYMENT_STATUS_CHANGED",
+  "REVIEW_RECEIVED",
+  "COMPLAINT_CREATED",
+  "COMPLAINT_STATUS_CHANGED",
+  "PROVIDER_APPROVED",
+  "PROVIDER_REJECTED",
+  "PROVIDER_SUSPENDED",
+  "SYSTEM_ANNOUNCEMENT",
+]);
+const NOTIFICATION_TARGET_TYPES_SET = new Set([
+  "BOOKING",
+  "COMPLAINT",
+  "REVIEW",
+  "PROVIDER",
+]);
+
+function isNotificationBodylessPatch(path: string, method: string): boolean {
+  return method === "PATCH" && /^notifications\/[^/]+\/read$/.test(path);
+}
+
+function isNotificationOptionalBodyPatch(
+  path: string,
+  method: string,
+): boolean {
+  return method === "PATCH" && path === "notifications/read-all";
+}
+
+function isNotificationPath(path: string): boolean {
+  if (
+    path === "notifications" ||
+    path === "notifications/unread-count" ||
+    path === "notifications/read-all" ||
+    path === "notification-preferences"
+  ) {
+    return true;
+  }
+  return /^notifications\/[^/]+(?:\/read)?$/.test(path);
+}
+
+function parseNotificationsListQuery(request: Request): string {
+  const values = readSingleAllowedQueryParams(
+    request,
+    new Set(["page", "limit", "status", "maxId"]),
+  );
+  const out = new URLSearchParams();
+
+  const page = values.get("page");
+  if (page !== undefined) {
+    if (!/^[1-9]\d{0,3}$/.test(page)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    const parsedPage = Number(page);
+    if (!Number.isSafeInteger(parsedPage) || parsedPage < 1 || parsedPage > 1000) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("page", String(parsedPage));
+  }
+
+  const limit = values.get("limit");
+  if (limit !== undefined) {
+    if (!/^[1-9]\d?$/.test(limit)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    const parsedLimit = Number(limit);
+    if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("limit", String(parsedLimit));
+  }
+
+  const status = values.get("status");
+  if (status !== undefined) {
+    if (!NOTIFICATION_READ_FILTERS.has(status)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("status", status);
+  }
+
+  const maxId = values.get("maxId");
+  if (maxId !== undefined) {
+    if (!validBigIntId(maxId)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("maxId", maxId);
+  }
+
+  const query = out.toString();
+  return query ? `?${query}` : "";
+}
+
+function validateReadAllNotificationsBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["upToId"], "INVALID_INPUT");
+  if (!Object.hasOwn(body, "upToId") || body.upToId === undefined) {
+    return {};
+  }
+  if (typeof body.upToId !== "string" || !validBigIntId(body.upToId)) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return { upToId: body.upToId };
+}
+
+function validateNotificationPreferencesBody(
+  body: Record<string, unknown>,
+): { pushEnabled: boolean } {
+  allowedFields(body, ["pushEnabled"], "INVALID_INPUT");
+  if (!Object.hasOwn(body, "pushEnabled") || typeof body.pushEnabled !== "boolean") {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return { pushEnabled: body.pushEnabled };
+}
+
+const NOTIFICATION_ERROR_CODES: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  "404": {
+    "Notification not found": "NOTIFICATION_NOT_FOUND",
+  },
+};
+
+function notificationErrorCode(path: string, error: ApiError): string | null {
+  if (!isNotificationPath(path)) return null;
+  if (error.kind === "invalid-response") return "INVALID_RESPONSE";
+  if (error.kind === "network") return "NETWORK_ERROR";
+  if (error.kind === "config") return "CONFIG_ERROR";
+  if (error.kind !== "http" || error.status === null) return null;
+  if (error.status >= 500) return "SERVER_ERROR";
+  if (error.status === 401) return "SESSION_ENDED";
+  if (error.status === 429) return "RATE_LIMITED";
+  const statusKey = String(error.status);
+  if (error.serverMessage) {
+    const exactByStatus = NOTIFICATION_ERROR_CODES[statusKey];
+    if (exactByStatus && Object.hasOwn(exactByStatus, error.serverMessage)) {
+      return exactByStatus[error.serverMessage];
+    }
+  }
+  if (
+    error.status === 400 ||
+    error.status === 413 ||
+    error.status === 415 ||
+    error.status === 422
+  ) {
+    return "INVALID_REQUEST";
+  }
+  if (error.status === 403) return "FORBIDDEN_ROLE";
+  if (error.status === 404) return "NOTIFICATION_NOT_FOUND";
+  if (error.status === 409) return "CONFLICT";
+  return null;
+}
+
 const DSS_ALERT_CONTEXT_KEYS: Readonly<Record<string, readonly string[]>> = {
   PEAK_HOUR_DEMAND: [
     "date",
@@ -833,6 +992,29 @@ async function readBodylessAdminPatch(
     throw new ApiError("http", 400, "INVALID_INPUT");
   }
   return {};
+}
+async function readOptionalJsonBody(
+  request: Request,
+): Promise<Record<string, unknown>> {
+  const text = await readTextBounded(request);
+  if (text.length === 0) return {};
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(
+      request.headers.get("content-type") ?? "",
+    )
+  ) {
+    throw new ApiError("http", 415);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return parsed as Record<string, unknown>;
 }
 function allowedFields(
   body: Record<string, unknown>,
@@ -1373,6 +1555,193 @@ function publicResponse(
   if (/^admin\/activity-logs\/[1-9]\d{0,18}$/.test(path)) {
     return projectAdminActivityLog(body);
   }
+  const isIsoTimestamp = (value: unknown): value is string =>
+    typeof value === "string" && Number.isFinite(Date.parse(value));
+  const projectNotification = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "type",
+      "title",
+      "body",
+      "payload",
+      "target",
+      "isRead",
+      "readAt",
+      "createdAt",
+    ]);
+    if (
+      typeof base.id !== "string" ||
+      !validBigIntId(base.id) ||
+      typeof base.type !== "string" ||
+      !NOTIFICATION_TYPES_SET.has(base.type) ||
+      typeof base.title !== "string" ||
+      !base.title.trim() ||
+      typeof base.body !== "string" ||
+      typeof base.isRead !== "boolean" ||
+      !isIsoTimestamp(base.createdAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    const readAt = base.readAt === null ? null : base.readAt;
+    if (readAt !== null && !isIsoTimestamp(readAt)) {
+      throw new ApiError("invalid-response");
+    }
+    if (base.isRead !== (readAt !== null)) {
+      throw new ApiError("invalid-response");
+    }
+    const rawPayload = base.payload ?? {};
+    if (
+      !rawPayload ||
+      typeof rawPayload !== "object" ||
+      Array.isArray(rawPayload)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    const payload: Record<string, string | number | boolean | null> = {};
+    for (const [k, v] of Object.entries(
+      rawPayload as Record<string, unknown>,
+    )) {
+      if (
+        v === null ||
+        typeof v === "string" ||
+        typeof v === "boolean" ||
+        (typeof v === "number" && Number.isFinite(v))
+      ) {
+        payload[k] = v;
+      } else {
+        throw new ApiError("invalid-response");
+      }
+    }
+    let target: { type: string; id: string } | null = null;
+    if (base.target !== null && base.target !== undefined) {
+      const projectedTarget = pick(base.target, ["type", "id"]);
+      if (
+        typeof projectedTarget.type !== "string" ||
+        !NOTIFICATION_TARGET_TYPES_SET.has(projectedTarget.type) ||
+        typeof projectedTarget.id !== "string" ||
+        !validBigIntId(projectedTarget.id)
+      ) {
+        throw new ApiError("invalid-response");
+      }
+      target = { type: projectedTarget.type, id: projectedTarget.id };
+    }
+    return {
+      id: base.id,
+      type: base.type,
+      title: base.title,
+      body: base.body,
+      payload,
+      target,
+      isRead: base.isRead,
+      readAt,
+      createdAt: base.createdAt,
+    };
+  };
+  const projectNotificationPage = (value: unknown) => {
+    const source = pick(value, ["items", "meta", "query"]);
+    if (!Array.isArray(source.items)) throw new ApiError("invalid-response");
+    const items = source.items.map(projectNotification);
+    const meta = pick(source.meta, [
+      "page",
+      "limit",
+      "totalItems",
+      "totalPages",
+      "hasNextPage",
+      "hasPreviousPage",
+    ]);
+    for (const key of ["page", "limit", "totalItems", "totalPages"] as const) {
+      const num = meta[key];
+      const min = key === "page" || key === "limit" ? 1 : 0;
+      if (typeof num !== "number" || !Number.isSafeInteger(num) || num < min) {
+        throw new ApiError("invalid-response");
+      }
+    }
+    if (
+      typeof meta.hasNextPage !== "boolean" ||
+      typeof meta.hasPreviousPage !== "boolean"
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    const query = pick(source.query, ["status", "maxId"]);
+    if (
+      typeof query.status !== "string" ||
+      !NOTIFICATION_READ_FILTERS.has(query.status)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if (
+      query.maxId !== null &&
+      (typeof query.maxId !== "string" || !validBigIntId(query.maxId))
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return { items, meta, query };
+  };
+  const projectUnreadCount = (value: unknown) => {
+    const projected = pick(value, ["unreadCount"]);
+    if (
+      typeof projected.unreadCount !== "number" ||
+      !Number.isSafeInteger(projected.unreadCount) ||
+      projected.unreadCount < 0
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return projected;
+  };
+  const projectReadAllResult = (value: unknown) => {
+    const projected = pick(value, ["markedCount", "unreadCount"]);
+    if (
+      typeof projected.markedCount !== "number" ||
+      !Number.isSafeInteger(projected.markedCount) ||
+      projected.markedCount < 0 ||
+      typeof projected.unreadCount !== "number" ||
+      !Number.isSafeInteger(projected.unreadCount) ||
+      projected.unreadCount < 0
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return projected;
+  };
+  const projectNotificationPreferences = (value: unknown) => {
+    const projected = pick(value, [
+      "pushEnabled",
+      "pushEnabledAt",
+      "pushAvailable",
+      "updatedAt",
+    ]);
+    if (
+      typeof projected.pushEnabled !== "boolean" ||
+      typeof projected.pushAvailable !== "boolean"
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if (
+      projected.pushEnabledAt !== null &&
+      !isIsoTimestamp(projected.pushEnabledAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if (projected.updatedAt !== null && !isIsoTimestamp(projected.updatedAt)) {
+      throw new ApiError("invalid-response");
+    }
+    return {
+      pushEnabled: projected.pushEnabled,
+      pushEnabledAt: projected.pushEnabledAt,
+      pushAvailable: projected.pushAvailable,
+      updatedAt: projected.updatedAt,
+    };
+  };
+  if (path === "notifications") return projectNotificationPage(body);
+  if (path === "notifications/unread-count") return projectUnreadCount(body);
+  if (path === "notifications/read-all") return projectReadAllResult(body);
+  if (
+    /^notifications\/[1-9]\d{0,18}(?:\/read)?$/.test(path)
+  ) {
+    return projectNotification(body);
+  }
+  if (path === "notification-preferences") {
+    return projectNotificationPreferences(body);
+  }
   if (body === null) return null;
   if (path === "users/me")
     return pick(body, [
@@ -1442,7 +1811,8 @@ const errorResponse = (error: unknown, path = "") => {
           ? (error.code ??
             bookingErrorCode(path, error) ??
             providerErrorCode(path, error) ??
-            adminErrorCode(path, error))
+            adminErrorCode(path, error) ??
+            notificationErrorCode(path, error))
           : null;
   const retry = error instanceof ApiError ? error.retryAfterSeconds : null;
   return Response.json(
@@ -1486,13 +1856,21 @@ export async function handleBff(
         { code: "CSRF_REJECTED" },
         { status: 403, headers: noStore },
       );
-    const adminBodylessPatch = isAdminBodylessPatch(path, method);
-    const adminRoute = isAdminPath(path);
+    const bodylessPatch =
+      isAdminBodylessPatch(path, method) ||
+      isNotificationBodylessPatch(path, method);
+    const optionalBodyPatch = isNotificationOptionalBodyPatch(path, method);
+    const strictInputRoute = isAdminPath(path) || isNotificationPath(path);
     const body =
       method !== "GET"
-        ? adminBodylessPatch
+        ? bodylessPatch
           ? await readBodylessAdminPatch(request)
-          : await readBody(request, adminRoute ? "INVALID_INPUT" : undefined)
+          : optionalBodyPatch
+            ? await readOptionalJsonBody(request)
+            : await readBody(
+                request,
+                strictInputRoute ? "INVALID_INPUT" : undefined,
+              )
         : undefined;
     const raw = request.headers
       .get("cookie")
@@ -1996,8 +2374,64 @@ export async function handleBff(
           ? ["currentPassword", "newPassword"]
           : [];
     }
+    if (path === "notifications" && method === "GET") {
+      endpoint = `/notifications${parseNotificationsListQuery(request)}`;
+    }
+    if (path === "notifications/unread-count" && method === "GET") {
+      assertNoQueryParams(request);
+      endpoint = "/notifications/unread-count";
+    }
+    if (path === "notifications/read-all" && method === "PATCH") {
+      assertNoQueryParams(request);
+      endpoint = "/notifications/read-all";
+      fields = ["upToId"];
+    }
+    const notificationDetail = /^notifications\/([^/]+)$/.exec(path);
+    if (
+      notificationDetail &&
+      notificationDetail[1] !== "unread-count" &&
+      notificationDetail[1] !== "read-all" &&
+      method === "GET"
+    ) {
+      if (!validBigIntId(notificationDetail[1])) {
+        throw new ApiError("http", 400, "INVALID_INPUT");
+      }
+      assertNoQueryParams(request);
+      endpoint = `/notifications/${notificationDetail[1]}`;
+    }
+    const notificationMarkRead = /^notifications\/([^/]+)\/read$/.exec(path);
+    if (notificationMarkRead && method === "PATCH") {
+      if (!validBigIntId(notificationMarkRead[1])) {
+        throw new ApiError("http", 400, "INVALID_INPUT");
+      }
+      assertNoQueryParams(request);
+      endpoint = `/notifications/${notificationMarkRead[1]}/read`;
+      fields = [];
+    }
+    if (path === "notification-preferences") {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = "/notification-preferences";
+      } else if (method === "PATCH") {
+        assertNoQueryParams(request);
+        endpoint = "/notification-preferences";
+        fields = ["pushEnabled"];
+      }
+    }
     if (!endpoint) return reply({ message: "Not found" }, 404);
-    if (body) allowedFields(body, fields, adminRoute ? "INVALID_INPUT" : undefined);
+    let forwardBody: Record<string, unknown> | undefined = body;
+    if (body)
+      allowedFields(
+        body,
+        fields,
+        strictInputRoute ? "INVALID_INPUT" : undefined,
+      );
+    if (body && path === "notifications/read-all" && method === "PATCH") {
+      forwardBody = validateReadAllNotificationsBody(body);
+    }
+    if (body && path === "notification-preferences" && method === "PATCH") {
+      forwardBody = validateNotificationPreferencesBody(body);
+    }
     if (body && adminMasterDataValidation) {
       validateAdminMasterDataBody(
         adminMasterDataValidation.kind,
@@ -2009,7 +2443,7 @@ export async function handleBff(
       const result = await backend(
         endpoint,
         method,
-        isProviderDelete || adminBodylessPatch ? undefined : body,
+        isProviderDelete || bodylessPatch ? undefined : forwardBody,
         token,
         extraHeaders,
       );

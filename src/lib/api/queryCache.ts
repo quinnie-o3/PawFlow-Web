@@ -9,6 +9,7 @@ export const queryKeys = {
     list: (status: "all" | "unread" | "read", page: number, limit: number, maxId: string | null) => ["v1", "notifications", "list", status, page, limit, maxId] as const,
     unread: () => ["v1", "notifications", "unread"] as const,
     detail: (id: string) => ["v1", "notifications", "detail", id] as const,
+    preferences: () => ["v1", "notifications", "preferences"] as const,
   },
   bookings: {
     all: () => ["v1", "bookings"] as const,
