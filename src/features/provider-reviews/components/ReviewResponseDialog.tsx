@@ -85,9 +85,14 @@ export default function ReviewResponseDialog({
             disabled={locked || busy || isUncertain}
             readOnly={isUncertain}
             aria-invalid={Boolean(dialogState.validationError)}
+            aria-describedby={
+              dialogState.validationError
+                ? "provider-review-response-error provider-review-response-counter"
+                : "provider-review-response-counter"
+            }
             onChange={(event) => onChangeText(event.target.value)}
           />
-          <span className={styles.counter}>
+          <span id="provider-review-response-counter" className={styles.counter}>
             {formatMessage(t.counter, {
               count: charCount,
               max: PROVIDER_REVIEW_RESPONSE_MAX_LENGTH,
@@ -96,7 +101,11 @@ export default function ReviewResponseDialog({
         </div>
 
         {dialogState.validationError && (
-          <p className={styles.feedbackError} role="alert">
+          <p
+            id="provider-review-response-error"
+            className={styles.feedbackError}
+            role="alert"
+          >
             {dialogState.validationError}
           </p>
         )}

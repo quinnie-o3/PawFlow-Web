@@ -32,6 +32,7 @@ export default function DashboardDialog({ title, subtitle, children, onClose }: 
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const subtitleId = useId();
   const resolvedSubtitle =
     typeof subtitle === "string" && subtitle.trim().length > 0
       ? subtitle.trim()
@@ -48,7 +49,7 @@ export default function DashboardDialog({ title, subtitle, children, onClose }: 
   }, []);
 
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
+    <dialog ref={ref} aria-labelledby={titleId} aria-describedby={resolvedSubtitle ? subtitleId : undefined} onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => {
         if (event.key !== "Tab") return;
         const controls = getFocusableControls(event.currentTarget);
@@ -73,7 +74,7 @@ export default function DashboardDialog({ title, subtitle, children, onClose }: 
         <button type="button" onClick={onClose} autoFocus aria-label={vi.common.actions.close} title={vi.common.actions.close} className={`${styles.dialogClose} flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-[var(--surface-primary)] text-[var(--accent-hover)]`}><X aria-hidden="true" focusable="false" size={20} strokeWidth={2} /></button>
       </div>
       {resolvedSubtitle && (
-        <p className="mt-2 text-[12px] leading-4 text-[var(--text-muted)]">{resolvedSubtitle}</p>
+        <p id={subtitleId} className="mt-2 text-[12px] leading-4 text-[var(--text-muted)]">{resolvedSubtitle}</p>
       )}
       <div className="mt-5 text-[14px] leading-5">{children}</div>
     </dialog>

@@ -686,16 +686,25 @@ export default function ProviderProfilePage() {
           />
 
           {status === "loading" && (
-            <div className={styles.skeletonCard} aria-hidden="true">
+            <div
+              className={styles.skeletonCard}
+              role="status"
+              aria-live="polite"
+              aria-busy="true"
+            >
               <div
                 className={`${styles.skeletonBar} ${styles.skeletonBarShort}`}
+                aria-hidden="true"
               />
               <div
                 className={`${styles.skeletonBar} ${styles.skeletonBarLong}`}
+                aria-hidden="true"
               />
               <div
                 className={`${styles.skeletonBar} ${styles.skeletonBarLong}`}
+                aria-hidden="true"
               />
+              <p className="sr-only">{vi.provider.workspace.lifecycle.loading}</p>
             </div>
           )}
 

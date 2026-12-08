@@ -26,7 +26,9 @@
       "navigation": "Điều hướng",
       "compactNavigation": "Điều hướng thu gọn",
       "providerNavigation": "Điều hướng provider",
-      "dashboardContent": "Nội dung dashboard"
+      "dashboardNavigation": "Điều hướng bảng điều khiển",
+      "dashboardContent": "Nội dung dashboard",
+      "skipToDashboardContent": "Đến nội dung bảng điều khiển"
     },
     "language": {
       "unavailable": "Chưa hỗ trợ đổi ngôn ngữ",
@@ -3157,6 +3159,8 @@
       "pets": "Thú cưng",
       "contactUnavailable": "Liên hệ chưa khả dụng",
       "contact": "Liên hệ",
+      "contactLabel": "Liên hệ — Chưa khả dụng",
+      "languageLabel": "VI / EN — Chưa hỗ trợ đổi ngôn ngữ",
       "skip": "Đến nội dung chính",
       "navigation": "Điều hướng khám phá",
       "notificationsDisconnected": "Thông báo chưa được kết nối",

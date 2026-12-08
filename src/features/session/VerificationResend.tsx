@@ -6,7 +6,10 @@ import { apiMessage, bffRequest } from "./client";
 import { ApiError, isRequestCancelled } from "../../lib/api/errors";
 export default function VerificationResend() {
   const session = useSession();
-  const [message, setMessage] = useState<string | null>(null),
+  const [feedback, setFeedback] = useState<{
+      tone: "status" | "error";
+      text: string;
+    } | null>(null),
     [busy, setBusy] = useState(false),
     [seconds, setSeconds] = useState(0);
   const request = useRef<AbortController | null>(null),
@@ -31,7 +34,7 @@ export default function VerificationResend() {
     if (lock.current || seconds) return;
     lock.current = true;
     setBusy(true);
-    setMessage(null);
+    setFeedback(null);
     const controller = new AbortController();
     request.current = controller;
     try {
@@ -40,13 +43,14 @@ export default function VerificationResend() {
         body: {},
         signal: controller.signal,
       });
-      setMessage(
-        "Yêu cầu đã được tiếp nhận. Vui lòng kiểm tra hộp thư; chưa thể xác nhận email đã được phát.",
-      );
+      setFeedback({
+        tone: "status",
+        text: "Yêu cầu đã được tiếp nhận. Vui lòng kiểm tra hộp thư; chưa thể xác nhận email đã được phát.",
+      });
       setSeconds(60);
     } catch (e) {
       if (!isRequestCancelled(e)) {
-        setMessage(apiMessage(e));
+        setFeedback({ tone: "error", text: apiMessage(e) });
         if (e instanceof ApiError && e.retryAfterSeconds)
           setSeconds(e.retryAfterSeconds);
       }
@@ -73,7 +77,14 @@ export default function VerificationResend() {
             ? `Thử lại sau ${seconds} giây`
             : "Gửi lại email xác minh"}
       </button>
-      {message && <p role="status">{message}</p>}
+      {feedback && (
+        <p
+          role={feedback.tone === "error" ? "alert" : "status"}
+          className={feedback.tone === "error" ? "text-sm font-medium text-red-700" : undefined}
+        >
+          {feedback.text}
+        </p>
+      )}
     </div>
   );
 }

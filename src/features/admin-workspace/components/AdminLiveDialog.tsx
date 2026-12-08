@@ -45,6 +45,8 @@ export default function AdminLiveDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const subtitleId = useId();
+  const hasSubtitle = Boolean(subtitle && subtitle.trim().length > 0);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -77,6 +79,7 @@ export default function AdminLiveDialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-describedby={hasSubtitle ? subtitleId : undefined}
       aria-busy={disableClose}
       className={styles.dialog}
       onCancel={(event) => {
@@ -126,7 +129,11 @@ export default function AdminLiveDialog({
           <X size={20} aria-hidden="true" />
         </button>
       </div>
-      {subtitle && <p className={styles.muted}>{subtitle}</p>}
+      {hasSubtitle && (
+        <p id={subtitleId} className={styles.muted}>
+          {subtitle}
+        </p>
+      )}
       {children}
       <button
         type="button"

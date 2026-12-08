@@ -130,7 +130,7 @@ export default function CustomerInboxPage({
       <div className={styles.card} aria-busy={busy}>
         {!notificationId && (
           <div className={styles.toolbar}>
-            <div className={styles.filters} aria-label={text.listLabel}>
+            <div className={styles.filters} role="group" aria-label={text.listLabel}>
               {(["all", "unread", "read"] as const).map((value) => (
                 <button
                   type="button"

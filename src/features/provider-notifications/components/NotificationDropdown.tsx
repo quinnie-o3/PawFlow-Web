@@ -128,6 +128,7 @@ export default function NotificationDropdown() {
           ref={panel}
           id={`${id}-panel`}
           role="dialog"
+          aria-modal="false"
           aria-labelledby={`${id}-title`}
           className={styles.panel}
           data-testid="provider-notification-dropdown"

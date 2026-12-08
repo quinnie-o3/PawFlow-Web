@@ -40,6 +40,8 @@ export default function ProviderWorkspaceDialog({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const subtitleId = useId();
+  const hasSubtitle = Boolean(subtitle && subtitle.trim().length > 0);
   const fallbackIdRef = useRef(restoreFocusFallbackId);
 
   useEffect(() => {
@@ -76,6 +78,7 @@ export default function ProviderWorkspaceDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      aria-describedby={hasSubtitle ? subtitleId : undefined}
       aria-busy={disableClose || undefined}
       onCancel={(event) => {
         event.preventDefault();
@@ -106,7 +109,11 @@ export default function ProviderWorkspaceDialog({
           <h2 id={titleId} className={styles.dialogTitle}>
             {title}
           </h2>
-          {subtitle && <p className={styles.dialogSubtitle}>{subtitle}</p>}
+          {hasSubtitle && (
+            <p id={subtitleId} className={styles.dialogSubtitle}>
+              {subtitle}
+            </p>
+          )}
         </div>
         <button
           type="button"

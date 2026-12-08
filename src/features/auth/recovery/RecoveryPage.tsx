@@ -90,15 +90,24 @@ export default function RecoveryPage({ mode }: { mode: Mode }) {
     const apiUrl = `${window.location.origin}/api/recovery`;
     try {
       if (mode === "forgot") {
+        const email = String(form.get("email") ?? "").trim();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          setError("Vui lòng nhập địa chỉ email hợp lệ.");
+          return;
+        }
         const result = await turnstile.submit((turnstileToken) =>
           requestPasswordReset(
-            { email: String(form.get("email") ?? ""), turnstileToken },
+            { email, turnstileToken },
             { apiUrl, signal: controller.signal },
           ),
         );
         if (!controller.signal.aborted) setMessage(result.message);
       } else if (mode === "reset") {
         const password = String(form.get("password") ?? "");
+        if (password.length < 8) {
+          setError("Mật khẩu mới cần tối thiểu 8 ký tự.");
+          return;
+        }
         if (password !== String(form.get("confirmPassword") ?? "")) {
           setError("Mật khẩu xác nhận không khớp.");
           return;
@@ -180,46 +189,61 @@ export default function RecoveryPage({ mode }: { mode: Mode }) {
             </p>
           )}
           {ready && (mode === "forgot" || token) && !message && (
-            <form onSubmit={submit} className="space-y-4">
+            <form onSubmit={submit} noValidate className="space-y-4">
               {mode === "forgot" && (
-                <label className="block space-y-1">
-                  <span>Email</span>
+                <div className="space-y-1">
+                  <label htmlFor="recovery-email" className="block text-sm font-medium text-[var(--text-secondary)]">
+                    Email
+                  </label>
                   <input
+                    id="recovery-email"
                     className={inputStyle}
                     name="email"
                     type="email"
                     autoComplete="email"
                     maxLength={255}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? "recovery-form-error" : undefined}
                     required
                   />
-                </label>
+                </div>
               )}
               {mode === "reset" && (
                 <>
-                  <label className="block space-y-1">
-                    <span>Mật khẩu mới</span>
+                  <div className="space-y-1">
+                    <label htmlFor="recovery-password" className="block text-sm font-medium text-[var(--text-secondary)]">
+                      Mật khẩu mới
+                    </label>
                     <input
+                      id="recovery-password"
                       className={inputStyle}
                       name="password"
                       type="password"
                       autoComplete="new-password"
                       minLength={8}
                       maxLength={72}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? "recovery-form-error" : undefined}
                       required
                     />
-                  </label>
-                  <label className="block space-y-1">
-                    <span>Xác nhận mật khẩu</span>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="recovery-confirm-password" className="block text-sm font-medium text-[var(--text-secondary)]">
+                      Xác nhận mật khẩu
+                    </label>
                     <input
+                      id="recovery-confirm-password"
                       className={inputStyle}
                       name="confirmPassword"
                       type="password"
                       autoComplete="new-password"
                       minLength={8}
                       maxLength={72}
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={error ? "recovery-form-error" : undefined}
                       required
                     />
-                  </label>
+                  </div>
                 </>
               )}
               {mode !== "verify" && <TurnstileField turnstile={turnstile} />}
@@ -246,7 +270,7 @@ export default function RecoveryPage({ mode }: { mode: Mode }) {
               </button>
             </form>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p id="recovery-form-error" role="alert" className="text-sm font-medium text-red-700">{error}</p>}
           {message && <p role="status">{message}</p>}
           <Link
             className="inline-block text-[var(--accent-hover)] underline"

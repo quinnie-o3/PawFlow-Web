@@ -182,7 +182,7 @@ export default function ProviderNotificationsPage({
                 >
                   ← {vi.customerInbox.prevPage}
                 </button>
-                <span className={styles.pageMeta}>
+                <span className={styles.pageMeta} role="status" aria-live="polite">
                   {formatMessage(liveCopy.resultCount, {
                     page: state.page,
                     totalPages: state.totalPages,
@@ -201,7 +201,7 @@ export default function ProviderNotificationsPage({
               </nav>
             )}
             {state.totalPages <= 1 && (
-              <p className={styles.resultCount} role="status">
+              <p className={styles.resultCount} role="status" aria-live="polite">
                 {formatMessage(liveCopy.resultCount, {
                   page: state.totalPages === 0 ? 1 : state.page,
                   totalPages: Math.max(1, state.totalPages),

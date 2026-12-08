@@ -38,7 +38,7 @@ export default function AdminHeader() {
   return <header className={styles.header}>
     <Link href="/admin" prefetch={false} className={styles.logo} aria-label={vi.admin.shell.header.homeLabel}><Image src="/logo.png" width={60} height={60} alt="" /><Image src="/name.png" width={115} height={30} alt="PawFlow" /></Link>
     <div className={styles.desktopNavigation}><AdminNavigation label="Menu Admin" compact /></div>
-    <div className={styles.headerActions}><span className={styles.adminIdentity} aria-label={adminAreaLabel}><UserAvatar size={44} /></span>
+    <div className={styles.headerActions}><span className={styles.adminIdentity}><UserAvatar size={44} /><span className={styles.srOnly}>{adminAreaLabel}</span></span>
       <span className={styles.language} title={vi.admin.shell.header.languageUnavailable}>VI / EN</span>
       <details ref={menu} className={styles.mobileMenu} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
         <summary aria-label={vi.admin.shell.header.openMenu}><Menu size={22} aria-hidden="true" /></summary>

@@ -11,5 +11,5 @@ export function FormFeedback({ message, tone = "error", id, className, children 
 }
 
 export function FieldError({ id, message, className }: { id: string; message?: string; className?: string }) {
-  return message ? <p id={id} className={className}>{message}</p> : null;
+  return message ? <p id={id} role="alert" className={className}>{message}</p> : null;
 }

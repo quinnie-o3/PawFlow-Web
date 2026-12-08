@@ -382,23 +382,23 @@
 }
 
 .pending {
-  color: #9e630a;
-  background: rgb(158 99 10 / 18%);
+  color: #704300;
+  background: rgb(158 99 10 / 16%);
 }
 
 .confirmed {
-  color: #3025a7;
-  background: rgb(48 37 167 / 18%);
+  color: #2c219b;
+  background: rgb(48 37 167 / 14%);
 }
 
 .completed {
-  color: #1e8754;
-  background: rgb(30 135 84 / 18%);
+  color: #0d623b;
+  background: rgb(13 98 59 / 14%);
 }
 
 .ended {
-  color: #ae3942;
-  background: rgb(174 57 66 / 18%);
+  color: #931c27;
+  background: rgb(174 57 66 / 14%);
 }
 
 .listNote {
@@ -605,7 +605,7 @@
 }
 
 .error {
-  color: #ae3942;
+  color: #931c27;
   background: #fff4f4;
 }
 
@@ -615,7 +615,7 @@
 }
 
 .success {
-  color: #1e8754;
+  color: #0d623b;
   background: #f1fbf5;
 }
 
@@ -623,7 +623,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  color: #8a5300;
+  color: #704300;
   border-color: rgb(180 112 0 / 40%);
   background: #fffaf0;
 }
@@ -647,7 +647,7 @@
 }
 
 .errorInline {
-  color: #ae3942;
+  color: #931c27;
   font-weight: 600;
 }
 

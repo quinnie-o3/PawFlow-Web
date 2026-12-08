@@ -1,5 +1,8 @@
+"use client";
+
 import { vi, formatMessage } from "@/lib/locale";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Menu } from "lucide-react";
 import UserAvatar from "@/components/ui/UserAvatar";
@@ -11,7 +14,14 @@ import styles from "../customerShell.module.css";
 const outsideItems = [vi.customer.shell.header.home, vi.customer.shell.header.services, vi.customer.shell.header.providers, vi.customer.shell.header.booking, vi.customer.shell.header.contact];
 
 export default function CustomerHeader() {
+  const pathname = usePathname();
   const sessionState = useSession();
+  const isBookings = pathname === "/bookings" || pathname.startsWith("/bookings/");
+  const isAccount =
+    pathname === "/account" ||
+    pathname.startsWith("/account/") ||
+    pathname === "/security" ||
+    pathname.startsWith("/security/");
   const fullName =
     sessionState.status === "authenticated" &&
     sessionState.session?.user?.fullName?.trim()
@@ -30,8 +40,28 @@ export default function CustomerHeader() {
     <div className={styles.headerInner}>
       <div className={styles.brand} aria-label="PawFlow"><CustomerAsset name="logo" /><CustomerAsset name="wordmark" /></div>
       <nav aria-label={vi.customer.shell.header.navigation} className={styles.topNav}>
-        {outsideItems.slice(0, 4).map((label, i) => <Link key={label} href={i === 3 ? "/bookings" : "/discover"} prefetch={false}>{label}</Link>)}
-        <Link href="/account" prefetch={false} className={styles.topActive}>{vi.customer.shell.header.account}</Link>
+        {outsideItems.slice(0, 4).map((label, i) => {
+          const isBookingLink = i === 3;
+          return (
+            <Link
+              key={label}
+              href={isBookingLink ? "/bookings" : "/discover"}
+              prefetch={false}
+              className={isBookingLink && isBookings ? styles.topActive : undefined}
+              aria-current={isBookingLink && isBookings ? "page" : undefined}
+            >
+              {label}
+            </Link>
+          );
+        })}
+        <Link
+          href="/account"
+          prefetch={false}
+          className={isAccount ? styles.topActive : undefined}
+          aria-current={isAccount ? "page" : undefined}
+        >
+          {vi.customer.shell.header.account}
+        </Link>
         <span title={vi.customer.shell.header.unavailable}><button type="button" disabled>{vi.customer.shell.header.contact}<span className={styles.srOnly}> {vi.customer.shell.header.unavailableSuffix}</span></button></span>
       </nav>
       <div className={styles.headerActions}>

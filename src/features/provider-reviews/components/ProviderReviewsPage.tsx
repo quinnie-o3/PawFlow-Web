@@ -242,7 +242,7 @@ export default function ProviderReviewsPage() {
                 </div>
 
                 <div className={styles.filterMeta}>
-                  <p className={styles.help} role="status">
+                  <p className={styles.help} role="status" aria-live="polite">
                     {meta
                       ? formatMessage(t.resultCount, {
                           visible: items.length,
@@ -370,7 +370,7 @@ export default function ProviderReviewsPage() {
                                   </span>
                                 )}
                               </div>
-                              <span className={styles.help}>
+                              <span className={styles.help} role="status" aria-live="polite">
                                 {formatMessage(t.card.bookingRef, {
                                   bookingId: review.booking.id,
                                 })}
@@ -490,7 +490,7 @@ export default function ProviderReviewsPage() {
                         >
                           {t.pagination.previous}
                         </button>
-                        <span className={styles.help}>
+                        <span className={styles.help} role="status" aria-live="polite">
                           {formatMessage(t.pagination.summary, {
                             page: meta.page,
                             totalPages: meta.totalPages,

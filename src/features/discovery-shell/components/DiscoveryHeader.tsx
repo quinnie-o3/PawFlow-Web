@@ -54,7 +54,7 @@ export default function DiscoveryHeader() {
       : authUser?.role === "PROVIDER_STAFF" || authUser?.role === "ADMIN"
         ? vi.discovery.header.notificationSettingsLabel
         : vi.discovery.header.notificationsLoginLabel;
-  const nav = <><Link href="/discover" prefetch={false}>{vi.discovery.header.home}</Link><Link href="/discover#results" prefetch={false}>{vi.discovery.header.services}</Link><Link href="/discover" aria-current={path === "/discover" ? "page" : undefined}>{vi.discovery.header.providers}</Link><Link href="/bookings" prefetch={false}>{vi.discovery.header.booking}</Link><Link href="/account/pets" prefetch={false}>{vi.discovery.header.pets}</Link><span title={vi.discovery.header.contactUnavailable}><button disabled>{vi.discovery.header.contact}</button></span></>;
+  const nav = <><Link href="/discover" prefetch={false}>{vi.discovery.header.home}</Link><Link href="/discover#results" prefetch={false}>{vi.discovery.header.services}</Link><Link href="/discover" aria-current={path === "/discover" ? "page" : undefined}>{vi.discovery.header.providers}</Link><Link href="/bookings" prefetch={false}>{vi.discovery.header.booking}</Link><Link href="/account/pets" prefetch={false}>{vi.discovery.header.pets}</Link><span title={vi.discovery.header.contactUnavailable}><button type="button" disabled aria-label={vi.discovery.header.contactLabel}>{vi.discovery.header.contact}</button></span></>;
   return <header className={styles.header}>
     <a className={styles.skip} href="#discovery-content">{vi.discovery.header.skip}</a>
     <div className={`${styles.container} ${styles.headerInner}`}><Brand />
@@ -72,7 +72,7 @@ export default function DiscoveryHeader() {
           {authUser?.role === "CUSTOMER" && <UnreadBadge hideWhenZero compact />}
         </Link>
         {persona === "guest" ? <Link className={styles.login} href="/login" prefetch={false}><CalendarDays size={20} aria-hidden="true" />{vi.discovery.header.login}</Link> : <Link href="/account" prefetch={false} className={styles.customer} aria-label={vi.discovery.header.customerLabel}><UserRound size={24} aria-hidden="true" /><span>{authUser?.fullName ?? vi.discovery.header.customer}</span></Link>}
-        <span className={styles.language} title={vi.common.language.unavailable}><button disabled>VI / EN</button></span>
+        <span className={styles.language} title={vi.common.language.unavailable}><button type="button" disabled aria-label={vi.discovery.header.languageLabel}>VI / EN</button></span>
         <details ref={menu} className={styles.mobileNav} onKeyDown={e => { if (e.key === "Escape" && menu.current?.open) { e.preventDefault(); menu.current.open = false; menu.current.querySelector("summary")?.focus(); } }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
           <summary aria-label={vi.common.a11y.openNavigation}><Menu size={22} aria-hidden="true" /></summary><nav aria-label={vi.common.a11y.compactNavigation} onClick={() => { menu.current?.removeAttribute("open"); menu.current?.querySelector("summary")?.focus(); }}>{nav}</nav>
         </details>

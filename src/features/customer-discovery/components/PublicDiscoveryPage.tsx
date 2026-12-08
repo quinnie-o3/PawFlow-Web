@@ -63,7 +63,7 @@ export default function PublicDiscoveryPage() {
   useEffect(() => { if (resource.status === "ready" && pageFocus.current) { pageFocus.current = false; if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true }); } }, [resource.status]);
   return <><DiscoveryHero /><DiscoveryIntro /><section id="results" className={`${shell.container} ${styles.results}`} aria-labelledby="discovery-title">
     <h2 id="discovery-title" ref={heading} tabIndex={-1}>{vi.discovery.search.title}</h2>
-    <div className={styles.categories} aria-label={vi.discovery.toolbar.categories}>
+    <div className={styles.categories} role="group" aria-label={vi.discovery.toolbar.categories}>
       <button type="button" aria-pressed={!state.query.categoryId} onClick={() => state.apply({ categoryId: "" })}>{vi.common.actions.all}</button>
       {categories.status === "ready" && categories.data.map(c => <button type="button" key={c.id} aria-pressed={state.query.categoryId === c.id} onClick={() => state.apply({ categoryId: c.id })}>{c.name}</button>)}
     </div>
