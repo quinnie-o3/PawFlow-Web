@@ -22,7 +22,7 @@ Hệ thống PawFlow vận hành theo mô hình tách biệt rõ biên tin cậy
 | Tầng 3 | BFF Session DB (PostgreSQL `pawflow_bff`) | Lưu trạng thái phiên và token mã hóa AES-256-GCM tại bảng `pawflow_bff.sessions` (pool `max: 5`, connect timeout `3000 ms`, statement timeout `5000 ms`, upstream timeout `8000 ms`) | Tách migration-owner role và runtime DML role; `scripts/bff-db.mjs check` xác thực cấu trúc trước khi nhận traffic |
 | Tầng 4 | BE API & Business DB (`PawFlow-API` + PostgreSQL) | Nghiệp vụ REST `/api/*`, chuỗi 17 TypeORM migrations (`PawFlow-API/src/database/migrations/`), probe `/api/health/live` và `/api/health/ready`, rate-limit DB `auth_rate_limits`, hộp thư `notifications`, `push_devices` và outbox `notification_deliveries` | `MIGRATIONS_CHECK=enforce` và validator `loadReleaseConfig` từ chối khởi động (`app.startup_refused`, exit `1`) nếu lệch schema hoặc cấu hình không an toàn |
 
-### 1.2. Danh mục 9 biến môi trường FE + BFF
+### 1.2. Danh mục 15 biến môi trường FE + BFF
 
 Mọi giá trị bí mật chỉ được cấp từ secret store của môi trường triển khai, tuyệt đối không đưa vào dòng lệnh, ảnh build hay mã nguồn versioned. Cần phân biệt chặt hai nhóm **build-time inline** (được Next.js chèn vào JS bundle phía trình duyệt khi chạy `npm run build`, đổi giá trị bắt buộc build lại) và **server runtime** (chỉ đọc trên tiến trình Node.js phía server hoặc CLI quản trị).
 
@@ -37,6 +37,12 @@ Mọi giá trị bí mật chỉ được cấp từ secret store của môi tr�
 | `BFF_MIGRATION_REVIEWED` | Chỉ CLI migration (`scripts/bff-db.mjs migrate`) | Đặt `"yes"` sau khi operator rà soát target DB và SQL; không cấp cho tiến trình Web runtime | Thiếu hoặc khác `"yes"` khiến lệnh `migrate` thoát lỗi ngay trước khi chạy DDL |
 | `NEXT_PUBLIC_API_URL` | Build-time inline (`src/lib/api/config.ts`) | URL public `https://<api-host>/api` khớp `CORS_ORIGINS` phía BE | Nếu build bằng `http://` trong khi FE chạy `https://`, WebKit/Safari chặn các request công khai ở `/discover` do mixed-content; biến này không thay thế `PAWFLOW_API_URL` của BFF |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Build-time inline (`src/features/auth/turnstile/turnstileConfig.ts`) | Site key công khai của Cloudflare Turnstile ứng với hostname FE | Thiếu hoặc rỗng khiến widget không cấp token, các form bảo vệ (`login`, `register`, `forgot_password`, `reset_password`) bị khóa submit fail-closed |
+| `NEXT_PUBLIC_ENABLE_PUSH` | Build-time inline (`src/features/push/config.ts`, khai báo tại `.env.example`) | Mặc định `"true"`; đặt `"false"` để kích hoạt kill-switch phía client tắt đăng ký Web Push | Khi `"false"`, trình duyệt không đăng ký SW/FID (`disabled-by-kill-switch`); tùy chọn `pushEnabled` vẫn lưu được trên máy chủ và hộp thư In-App Inbox hoạt động 100% |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | Build-time inline (`src/features/push/config.ts`, `.env.example`) | Web API key công khai của dự án Firebase ứng với môi trường triển khai | Thiếu hoặc sai định dạng chuyển sang trạng thái `unconfigured` (fallback trung thực, không sinh FID giả, không gọi `POST /api/bff/push-devices`) |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Build-time inline (`src/features/push/config.ts`, `.env.example`) | Project ID khớp `FIREBASE_PROJECT_ID` phía BE (`/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/`) | Thiếu hoặc sai định dạng chuyển về `unconfigured`; lệch dự án giữa FE và BE khiến FCM từ chối gửi |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Build-time inline (`src/features/push/config.ts`, `.env.example`) | Sender ID dạng số (`5–20` chữ số) của dự án Firebase | Thiếu hoặc sai định dạng chuyển về `unconfigured` an toàn |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | Build-time inline (`src/features/push/config.ts`, `.env.example`) | Web App ID chuẩn Firebase (`1:<senderId>:web:<id>`) | Thiếu hoặc sai định dạng chuyển về `unconfigured` an toàn |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | Build-time inline (`src/features/push/config.ts`, `.env.example`) | Khóa công khai Web Push VAPID (base64url) của dự án Firebase | Thiếu hoặc sai định dạng chuyển về `unconfigured` an toàn; đổi khóa VAPID cần rebuild FE |
 
 ### 1.3. Biến môi trường phối hợp phía Backend (`PawFlow-API`)
 
@@ -257,9 +263,11 @@ Operator và đội kiểm thử cần phân biệt rõ những gì **đã có t
 | BE Notification Inbox (`/api/notifications`, `/api/notifications/unread-count`, `/api/notifications/:id`, `/api/notifications/:id/read`, `/api/notifications/read-all`) | Đã hoàn tất & kiểm chứng | `P3-BE04` (sẵn sàng phục vụ nguồn sự thật inbox) |
 | BE Push Devices (`/api/push-devices`, `/api/push-devices/:id`, trigger `trg_auth_sessions_revoke_push_devices`) | Đã hoàn tất & kiểm chứng | `P3-BE05` |
 | BE Push Outbox, Worker, Firebase Provider & Preferences (`notification_deliveries`, `PUSH_WORKER_ENABLED`, `PUSH_DELIVERY_MODE`, `markInvalid`, `/api/notification-preferences`) | Đã hoàn tất & kiểm chứng cục bộ | `P3-BE06`, `P3-BE07` |
-| FE Service Worker `public/firebase-messaging-sw.js`, Firebase Web SDK và BFF proxy cho push/inbox | **Chưa gắn trong `PawFlow-Web` hiện tại** (`src/lib/server/bff/handler.ts` chưa mở đường dẫn `push-devices` / `notifications`) | `FE-048`, `FE-049`, `FE-050` (tích hợp); `FE-056` (E2E FCM thật); `FE-041` (diễn tập staging) |
+| FE BFF Proxy cho Inbox, Preferences & Push Devices (`/api/bff/notifications*`, `/api/bff/notification-preferences`, `/api/bff/push-devices*` tại `src/lib/server/bff/handler.ts`) | Đã hoàn tất & kiểm chứng (`Gate 2b` + PG16 runtime QA) | `FE-034`, `FE-048`, `FE-049`, `FE-054` |
+| FE Service Worker `public/firebase-messaging-sw.js` (`Cache-Control: no-cache, no-store, must-revalidate` trong `next.config.ts`), Zero-Package Push Transport/Lifecycle (`src/features/push/*`), Foreground Toast Dedup đa tab & Inbox/Badge Sync (`PushProvider.tsx`, `PushToastHost.tsx`) | Đã hoàn tất & kiểm chứng cục bộ đa trình duyệt (`Chromium`, `WebKit`, `Firefox`) | `FE-048`, `FE-049`, `FE-050`, `FE-056` |
+| Diễn tập gửi thông báo đẩy thật qua hạ tầng Google Firebase Cloud Messaging trên môi trường staging | Thuộc đợt diễn tập hạ tầng triển khai tiếp theo | `FE-041` (diễn tập staging với Firebase project thật) |
 
-Chương này thiết lập sẵn tiêu chuẩn vận hành và quy trình Kill-Switch bắt buộc áp dụng ngay khi `FE-048..050` đưa `public/firebase-messaging-sw.js` lên môi trường triển khai.
+Chương này chuẩn hóa quy trình vận hành, cập nhật và Kill-Switch 2 tầng đang áp dụng trực tiếp cho `public/firebase-messaging-sw.js` và bộ điều phối push phía FE/BFF.
 
 ### 5.2. Quy chuẩn `Cache-Control`, Cập nhật SW & Đồng bộ Thu hồi khi Đăng xuất
 
@@ -268,14 +276,14 @@ Chương này thiết lập sẵn tiêu chuẩn vận hành và quy trình Kill-
      ```text
      Cache-Control: no-cache, no-store, must-revalidate
      ```
-   - Cấu hình đồng bộ tại cả tầng ứng dụng (`headers()` trong `next.config.ts` khi bổ sung ở `FE-048`) lẫn tầng Edge/CDN (Cloudflare Cache Rule: Bypass Cache cho đường dẫn `/firebase-messaging-sw.js`) để trình duyệt luôn kiểm tra được bản cập nhật mới nhất và bản Kill-Switch khẩn cấp có hiệu lực ngay.
+   - Cấu hình đồng bộ tại cả tầng ứng dụng (`headers()` đã cấu hình trong `next.config.ts`) lẫn tầng Edge/CDN (Cloudflare Cache Rule: Bypass Cache cho đường dẫn `/firebase-messaging-sw.js`) để trình duyệt luôn kiểm tra được bản cập nhật mới nhất và bản Kill-Switch khẩn cấp có hiệu lực ngay.
 2. **Quy tắc cập nhật `registration.update()` — không dùng `skipWaiting()` mù quáng:**
    - Khi ứng dụng khởi động hoặc chuyển lại trạng thái hiển thị (`visibilitychange`), gọi `registration.update()` để trình duyệt tải kiểm tra byte-diff của `/firebase-messaging-sw.js`.
    - **Không gọi `self.skipWaiting()` một cách mù quáng** trong các bản cập nhật có thay đổi schema payload push hoặc định tuyến deep-link (tránh việc SW mới chiếm quyền điều khiển các tab đang chạy bundle JS cũ). Ưu tiên giữ tương thích ngược cho payload và chỉ cho SW mới kích hoạt tự nhiên khi tab cũ đóng/tải lại (ngoại lệ duy nhất là bản Kill-Switch tự hủy ở mục 5.3).
 3. **Đồng bộ vòng đời đăng ký FID & thu hồi khi đăng xuất:**
-   - Khi triển khai `FE-048`, sử dụng Firebase Installation ID (`registrationKind: "FID"`, `platform: "WEB"`) qua API `register()` / `onRegistered()` / `onUnregistered()` / `unregister()`, không dùng song song `getToken()` trên cùng trình duyệt.
-   - Gọi `DELETE /api/push-devices/:id` khi người dùng tắt thông báo hoặc sự kiện `onUnregistered` xảy ra.
-   - Khi người dùng đăng xuất (`POST /api/bff/auth/logout` → BE `POST /api/auth/logout`), thu hồi phiên từ thiết bị khác (`DELETE /api/auth/sessions/:id`), đăng xuất tất cả (`POST /api/auth/logout-all`), đổi/đặt lại mật khẩu hoặc bị khóa tài khoản, trigger cơ sở dữ liệu `trg_auth_sessions_revoke_push_devices` tự động chuyển trạng thái mọi bản ghi `push_devices` gắn với phiên đó sang `revocation_reason = 'SESSION_REVOKED'` **trong cùng transaction**, đảm bảo không bao giờ rò rỉ thông báo chéo tài khoản kể cả khi trình duyệt không kịp gọi `unregister()`.
+   - Triển khai `FE-048` / `FE-049` (`src/features/push/transport.ts`, `src/features/push/manager.ts`) sử dụng Firebase Installation ID (`registrationKind: "FID"`, `platform: "WEB"`) trực tiếp qua Web Push API + FIS v1 / FCM Web Registration v1 (zero-package, không dùng song song `getToken()` trên cùng trình duyệt).
+   - Gọi `DELETE /api/bff/push-devices/:id` (chuyển tiếp BE `DELETE /api/push-devices/:id`) và thu hồi đăng ký local khi người dùng gỡ thiết bị, tắt tùy chọn push, đổi/xóa phiên hoặc nhận `409 REGISTRATION_TRANSFERRED`.
+   - Khi người dùng đăng xuất (`POST /api/bff/auth/logout` → BE `POST /api/auth/logout`), thu hồi phiên từ thiết bị khác (`DELETE /api/auth/sessions/:id`), đăng xuất tất cả (`POST /api/auth/logout-all`), đổi/đặt lại mật khẩu hoặc bị khóa tài khoản, trigger cơ sở dữ liệu `trg_auth_sessions_revoke_push_devices` tự động chuyển trạng thái mọi bản ghi `push_devices` gắn với phiên đó sang `revocation_reason = 'SESSION_REVOKED'` **trong cùng transaction**, đảm bảo không bao giờ rò rỉ thông báo chéo tài khoản kể cả khi trình duyệt không kịp gỡ cục bộ.
 
 ### 5.3. Quy trình Kill-Switch 2 tầng & BE In-App Inbox Fallback
 

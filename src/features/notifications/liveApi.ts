@@ -372,3 +372,19 @@ export function publishPreferenceSync(
     listener(identity, preferences),
   );
 }
+
+type InboxRefreshListener = (reason?: string) => void;
+const inboxRefreshListeners = new Set<InboxRefreshListener>();
+
+export function subscribeInboxRefresh(
+  listener: InboxRefreshListener,
+): () => void {
+  inboxRefreshListeners.add(listener);
+  return () => {
+    inboxRefreshListeners.delete(listener);
+  };
+}
+
+export function publishInboxRefresh(reason = "push"): void {
+  inboxRefreshListeners.forEach((listener) => listener(reason));
+}

@@ -654,18 +654,18 @@ export async function ensureFirebaseWebPushRegistration(
   throwIfCancelled(options.signal);
 
   const existing = readStoredInstallation(deps);
+  const subscription = await ensurePushSubscription(
+    registration,
+    firebase.vapidKey,
+    options.signal,
+  );
+  throwIfCancelled(options.signal);
+
   const installation = await createOrReuseFirebaseInstallation(
     firebase,
     existing,
     options.signal,
     deps,
-  );
-  throwIfCancelled(options.signal);
-
-  const subscription = await ensurePushSubscription(
-    registration,
-    firebase.vapidKey,
-    options.signal,
   );
   throwIfCancelled(options.signal);
 

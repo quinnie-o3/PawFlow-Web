@@ -3675,6 +3675,11 @@
         "platformIos": "iOS"
       }
     },
+    "pushToast": {
+      "regionLabel": "Thông báo đẩy mới",
+      "openAction": "Xem chi tiết",
+      "dismissLabel": "Đóng thông báo"
+    },
     "errors": {
       "invalidRequest": "Yêu cầu thông báo chưa hợp lệ. Vui lòng tải lại và thử lại.",
       "sessionEnded": "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.",

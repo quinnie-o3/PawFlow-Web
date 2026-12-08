@@ -328,7 +328,7 @@ test("zero-package transport registers SW, calls FIS v1 + FCM Web Registration v
     env: VALID_ENV,
   };
 
-  // First call: registers SW + FIS POST + PushManager.subscribe + FCM POST
+  // First call: registers SW + PushManager.subscribe BEFORE FIS POST + FCM POST
   const first = await ensureFirebaseWebPushRegistration(
     VALID_FIREBASE_CONFIG,
     {},
@@ -340,6 +340,49 @@ test("zero-package transport registers SW, calls FIS v1 + FCM Web Registration v
   assert.equal(subscribeCalls, 1);
   assert.equal(calls.length, 2);
   assert.ok(readStoredInstallation({ storage })?.fid === first.fid);
+
+  // Verify PushManager.subscribe failure aborts BEFORE any FIS v1 POST call (0 wasted FIS requests)
+  const failStorage = makeMemoryStorage();
+  let wastedFisCalls = 0;
+  await assert.rejects(
+    ensureFirebaseWebPushRegistration(
+      VALID_FIREBASE_CONFIG,
+      {},
+      {
+        storage: failStorage,
+        env: VALID_ENV,
+        serviceWorker: {
+          register: async () =>
+            ({
+              active: { state: "activated" },
+              installing: null,
+              waiting: null,
+              update: async () => {},
+              pushManager: {
+                getSubscription: async () => null,
+                subscribe: async () => {
+                  throw new DOMException(
+                    "Registration failed - push service error",
+                    "AbortError",
+                  );
+                },
+              },
+            }) as unknown as ServiceWorkerRegistration,
+          getRegistration: async () => undefined,
+          ready: Promise.resolve(mockReg),
+        },
+        fetchImpl: async () => {
+          wastedFisCalls += 1;
+          throw new Error("must not call FIS when subscribe fails");
+        },
+      },
+    ),
+    (err: unknown) =>
+      err instanceof Error &&
+      err.name === "PushTransportError" &&
+      (err as { code?: string }).code === "PUSH_SUBSCRIBE_FAILED",
+  );
+  assert.equal(wastedFisCalls, 0);
 
   // Second call within auth token validity: reuses FID & subscription without extra FIS/FCM calls
   nowMs += 60_000;
@@ -1009,9 +1052,19 @@ test("public/firebase-messaging-sw.js has zero CDN importScripts, no blind skipW
               {
                 url: "https://app.pawflow.test/notifications",
                 visibilityState: "visible",
+                focused: false,
                 focus: async () => {},
                 postMessage: (msg: unknown) => {
-                  postedToClients.push(msg);
+                  postedToClients.push({ tab: 1, msg });
+                },
+              },
+              {
+                url: "https://app.pawflow.test/dashboard/bookings",
+                visibilityState: "visible",
+                focused: true,
+                focus: async () => {},
+                postMessage: (msg: unknown) => {
+                  postedToClients.push({ tab: 2, msg });
                 },
               },
             ]
@@ -1023,7 +1076,14 @@ test("public/firebase-messaging-sw.js has zero CDN importScripts, no blind skipW
     },
   };
 
-  vm.runInNewContext(source, { self: mockSelf, URL, Set, BigInt, encodeURIComponent });
+  vm.runInNewContext(source, {
+    self: mockSelf,
+    URL,
+    URLSearchParams,
+    Set,
+    BigInt,
+    encodeURIComponent,
+  });
 
   // 1. Background push shows OS notification with tag pawflow-<id> and strips URL/PII keys
   const waits: Promise<unknown>[] = [];
@@ -1058,7 +1118,7 @@ test("public/firebase-messaging-sw.js has zero CDN importScripts, no blind skipW
     },
   );
 
-  // 2. Foreground push posts message to visible tab without calling showNotification
+  // 2. Foreground push posts to all visible tabs, assigning claimToast=true to ONLY the focused owner tab
   visibleClientsMode = true;
   const fgWaits: Promise<unknown>[] = [];
   listeners.get("push")?.({
@@ -1072,10 +1132,17 @@ test("public/firebase-messaging-sw.js has zero CDN importScripts, no blind skipW
   });
   await Promise.all(fgWaits);
   assert.equal(shownNotifications.length, 1);
-  assert.equal(postedToClients.length, 1);
-  assert.equal((postedToClients[0] as { type: string }).type, "foreground-push");
+  assert.equal(postedToClients.length, 2);
+  const postedTyped = postedToClients as Array<{
+    tab: number;
+    msg: { type: string; claimToast: boolean };
+  }>;
+  assert.equal(postedTyped[0].msg.type, "foreground-push");
+  assert.equal(postedTyped[0].msg.claimToast, false);
+  assert.equal(postedTyped[1].msg.type, "foreground-push");
+  assert.equal(postedTyped[1].msg.claimToast, true);
 
-  // 3. notificationclick with no open tabs opens safe internal path, never payload URL
+  // 3. notificationclick cold-open opens /security with validated metadata params, never payload URL
   visibleClientsMode = false;
   let closed = false;
   const clickWaits: Promise<unknown>[] = [];
@@ -1096,7 +1163,9 @@ test("public/firebase-messaging-sw.js has zero CDN importScripts, no blind skipW
   });
   await Promise.all(clickWaits);
   assert.equal(closed, true);
-  assert.deepEqual(openedWindows, ["https://app.pawflow.test/bookings/99"]);
+  assert.deepEqual(openedWindows, [
+    "https://app.pawflow.test/security?pushNotification=55&pushType=BOOKING_CONFIRMED&pushTargetType=BOOKING&pushTargetId=99",
+  ]);
 
   // 4. Kill-switch message unsubscribes + unregisters SW
   const killWaits: Promise<unknown>[] = [];

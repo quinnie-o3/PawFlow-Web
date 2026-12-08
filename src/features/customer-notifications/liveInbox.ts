@@ -222,6 +222,27 @@ export class LiveCustomerInbox implements CustomerInboxStore {
     }
   };
 
+  /**
+   * Live refresh triggered by foreground push / cross-tab BroadcastChannel.
+   * Refreshes unread badge immediately and reloads page 1 when inbox is ready.
+   */
+  handlePushRefresh = (): void => {
+    if (!this.canFetch || !this.identity) return;
+    if (
+      this.snapshot.status === "ready" &&
+      this.snapshot.page === 1 &&
+      !this.mutationController
+    ) {
+      void this.load({
+        page: 1,
+        status: this.snapshot.filter,
+        preserveAnchor: false,
+      });
+      return;
+    }
+    void this.refreshUnreadCount();
+  };
+
   load = async (
     options: {
       page?: number;

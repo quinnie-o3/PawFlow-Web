@@ -1,0 +1,143 @@
+.viewport {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(380px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #d5bfe9;
+  border-left: 4px solid var(--accent-hover, #410075);
+  border-radius: 12px;
+  background: var(--surface, #ffffff);
+  color: var(--text-primary, #1f1630);
+  box-shadow: 0 12px 28px rgba(45, 16, 84, 0.16);
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.icon {
+  color: var(--accent-hover, #410075);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-hover, #410075);
+  line-height: 1.35;
+}
+
+.body {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #4a4258);
+  line-height: 1.5;
+}
+
+.closeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary, #555);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.closeButton:hover {
+  background: #f3eff7;
+  color: var(--accent-hover, #410075);
+}
+
+.closeButton:focus-visible,
+.actionButton:focus-visible {
+  outline: 3px solid var(--accent, #7e22ce);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1px solid var(--accent-hover, #410075);
+  border-radius: 8px;
+  background: var(--accent-hover, #410075);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.actionButton:hover {
+  background: #581c87;
+  border-color: #581c87;
+}
+
+@media (max-width: 640px) {
+  .viewport {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+
+  .toast {
+    padding: 12px 14px;
+  }
+
+  .actionButton {
+    width: 100%;
+    min-height: 44px;
+  }
+}

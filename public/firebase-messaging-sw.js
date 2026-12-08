@@ -143,20 +143,24 @@ function parsePushPayload(pushEvent) {
 }
 
 /**
- * Resolves a safe same-origin internal path exclusively from BIGINT-validated
- * metadata. Never reads or opens any URL/link from push payload.
+ * Builds a safe same-origin cold-open internal path carrying ONLY
+ * BIGINT/enum-validated push metadata for PushProvider to route by role.
+ * Never reads or opens any URL/link from push payload.
+ * Uses `/security` (protected for all 4 roles with requiredRole: null) so
+ * query metadata survives initial navigation without being stripped by `/`.
  */
 function resolveSafeInternalPath(rawData) {
   const safeData = sanitizePushData(rawData);
-  if (!safeData) return "/notifications";
+  if (!safeData) return "/security";
 
-  if (safeData.targetType === "BOOKING" && safeData.targetId) {
-    return "/bookings/" + encodeURIComponent(safeData.targetId);
+  const params = new URLSearchParams();
+  params.set("pushNotification", safeData.notificationId);
+  params.set("pushType", safeData.type);
+  if (safeData.targetType && safeData.targetId) {
+    params.set("pushTargetType", safeData.targetType);
+    params.set("pushTargetId", safeData.targetId);
   }
-  if (safeData.targetType === "PROVIDER" && safeData.targetId) {
-    return "/providers/" + encodeURIComponent(safeData.targetId);
-  }
-  return "/notifications";
+  return "/security?" + params.toString();
 }
 
 function isSameOriginClient(client) {
@@ -226,17 +230,20 @@ self.addEventListener("push", (event) => {
       );
 
       if (visibleClients.length > 0) {
-        const message = {
-          type: "foreground-push",
-          notification: {
-            title: parsed.title,
-            body: parsed.body,
-          },
-          data: parsed.data,
-        };
+        const toastOwner =
+          visibleClients.find((client) => client.focused === true) ||
+          visibleClients[0];
         for (const client of visibleClients) {
           try {
-            client.postMessage(message);
+            client.postMessage({
+              type: "foreground-push",
+              notification: {
+                title: parsed.title,
+                body: parsed.body,
+              },
+              data: parsed.data,
+              claimToast: client === toastOwner,
+            });
           } catch {
             // Ignore disconnected window client.
           }

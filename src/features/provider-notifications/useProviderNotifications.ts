@@ -10,6 +10,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   notificationApiMessage,
+  subscribeInboxRefresh,
   type NotificationApiDeps,
 } from "../notifications/liveApi";
 import {
@@ -657,6 +658,30 @@ export class ProviderNotificationsStore {
       this.patch({ selected: null });
     }
   };
+
+  /**
+   * Live refresh triggered by foreground push / cross-tab BroadcastChannel.
+   * Always refreshes Header dropdown/badge and reloads page 1 when /dashboard/notifications is active.
+   */
+  handlePushRefresh = (): void => {
+    if (!this.snapshot.canFetch || !this.snapshot.identity) return;
+    if (
+      this.snapshot.loadStatus === "ready" &&
+      this.snapshot.page === 1 &&
+      !this.commandController
+    ) {
+      void this.loadPage({
+        page: 1,
+        status: this.snapshot.filter,
+        preserveAnchor: false,
+      });
+      if (this.snapshot.filter !== "all") {
+        void this.loadDropdown();
+      }
+      return;
+    }
+    void this.loadDropdown();
+  };
 }
 
 const sharedStore = new ProviderNotificationsStore();
@@ -672,6 +697,13 @@ function useSyncedProviderNotificationsStore() {
   useEffect(() => {
     sharedStore.syncSession(session);
   }, [session]);
+
+  useEffect(() => {
+    if (!state.canFetch || !state.identity) return;
+    return subscribeInboxRefresh(() => {
+      sharedStore.handlePushRefresh();
+    });
+  }, [state.canFetch, state.identity]);
 
   return { store: sharedStore, state, session };
 }

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "next/navigation";
+import { subscribeInboxRefresh } from "../notifications/liveApi";
 import { useSession } from "../session/SessionProvider";
 import {
   DemoCustomerInboxAdapter,
@@ -56,6 +57,13 @@ export default function CustomerInboxProvider({
 
   useEffect(() => {
     liveStore.syncSession(identity, canFetchPrivate);
+  }, [liveStore, identity, canFetchPrivate]);
+
+  useEffect(() => {
+    if (!canFetchPrivate || !identity) return;
+    return subscribeInboxRefresh(() => {
+      liveStore.handlePushRefresh();
+    });
   }, [liveStore, identity, canFetchPrivate]);
 
   useEffect(() => {
