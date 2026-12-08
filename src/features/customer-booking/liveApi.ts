@@ -234,6 +234,7 @@ export type LiveBookingErrorInfo = Readonly<{
   shouldRefreshAvailability: boolean;
   /** Caller should reload customer bookings to verify authoritative state. */
   shouldRefreshBookings: boolean;
+  correlationId?: string | null;
 }>;
 
 export class LiveBookingApiError extends Error {
@@ -245,6 +246,7 @@ export class LiveBookingApiError extends Error {
   readonly canRetryWithSameKey: boolean;
   readonly shouldRefreshAvailability: boolean;
   readonly shouldRefreshBookings: boolean;
+  readonly correlationId: string | null;
   readonly causeError: unknown;
 
   constructor(info: LiveBookingErrorInfo, causeError?: unknown) {
@@ -258,6 +260,9 @@ export class LiveBookingApiError extends Error {
     this.canRetryWithSameKey = info.canRetryWithSameKey;
     this.shouldRefreshAvailability = info.shouldRefreshAvailability;
     this.shouldRefreshBookings = info.shouldRefreshBookings;
+    this.correlationId =
+      info.correlationId ??
+      (causeError instanceof ApiError ? causeError.correlationId : null);
     this.causeError = causeError;
   }
 }
@@ -931,42 +936,51 @@ export function classifyBookingError(
       canRetryWithSameKey: error.canRetryWithSameKey,
       shouldRefreshAvailability: error.shouldRefreshAvailability,
       shouldRefreshBookings: error.shouldRefreshBookings,
+      ...(error.correlationId ? { correlationId: error.correlationId } : {}),
     };
   }
 
   if (error instanceof ApiError) {
+    const withCorrelation = (info: LiveBookingErrorInfo): LiveBookingErrorInfo =>
+      error.correlationId ? { ...info, correlationId: error.correlationId } : info;
     if (error.kind === "config") {
-      return errorInfoFromCode("CONFIG_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("CONFIG_ERROR", operation, error.status, null));
     }
     if (error.kind === "network") {
-      return errorInfoFromCode("NETWORK_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("NETWORK_ERROR", operation, error.status, null));
     }
     if (error.kind === "invalid-response") {
-      return errorInfoFromCode(
-        "INVALID_RESPONSE",
-        operation,
-        error.status,
-        null,
+      return withCorrelation(
+        errorInfoFromCode(
+          "INVALID_RESPONSE",
+          operation,
+          error.status,
+          null,
+        ),
       );
     }
 
     if (error.code && KNOWN_CODES.has(error.code as LiveBookingErrorCode)) {
-      return errorInfoFromCode(
-        error.code as LiveBookingErrorCode,
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          error.code as LiveBookingErrorCode,
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
 
     if (error.status !== null && error.serverMessage) {
       const byStatus = UPSTREAM_MESSAGE_CODES[String(error.status)];
       if (byStatus && Object.hasOwn(byStatus, error.serverMessage)) {
-        return errorInfoFromCode(
-          byStatus[error.serverMessage],
-          operation,
-          error.status,
-          error.retryAfterSeconds,
+        return withCorrelation(
+          errorInfoFromCode(
+            byStatus[error.serverMessage],
+            operation,
+            error.status,
+            error.retryAfterSeconds,
+          ),
         );
       }
       if (
@@ -975,20 +989,22 @@ export function classifyBookingError(
           error.serverMessage,
         )
       ) {
-        return errorInfoFromCode(
-          "COMPLAINT_BOOKING_INELIGIBLE",
-          operation,
-          error.status,
-          error.retryAfterSeconds,
+        return withCorrelation(
+          errorInfoFromCode(
+            "COMPLAINT_BOOKING_INELIGIBLE",
+            operation,
+            error.status,
+            error.retryAfterSeconds,
+          ),
         );
       }
     }
 
     if (error.status === 401) {
-      return errorInfoFromCode("SESSION_ENDED", operation, 401, null);
+      return withCorrelation(errorInfoFromCode("SESSION_ENDED", operation, 401, null));
     }
     if (error.status === 403) {
-      return errorInfoFromCode("CUSTOMER_REQUIRED", operation, 403, null);
+      return withCorrelation(errorInfoFromCode("CUSTOMER_REQUIRED", operation, 403, null));
     }
     if (error.status === 404) {
       const notFoundCode: LiveBookingErrorCode =
@@ -1002,10 +1018,10 @@ export function classifyBookingError(
                 operation === "create-complaint"
               ? "BOOKING_NOT_FOUND"
               : "RESOURCE_NOT_FOUND";
-      return errorInfoFromCode(notFoundCode, operation, 404, null);
+      return withCorrelation(errorInfoFromCode(notFoundCode, operation, 404, null));
     }
     if (error.status === 409) {
-      return errorInfoFromCode("BOOKING_CONFLICT", operation, 409, null);
+      return withCorrelation(errorInfoFromCode("BOOKING_CONFLICT", operation, 409, null));
     }
     if (
       error.status === 400 ||
@@ -1013,22 +1029,26 @@ export function classifyBookingError(
       error.status === 415 ||
       error.status === 422
     ) {
-      return errorInfoFromCode("INVALID_REQUEST", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("INVALID_REQUEST", operation, error.status, null));
     }
     if (error.status === 429) {
-      return errorInfoFromCode(
-        "RATE_LIMITED",
-        operation,
-        429,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "RATE_LIMITED",
+          operation,
+          429,
+          error.retryAfterSeconds,
+        ),
       );
     }
     if (error.status !== null && error.status >= 500) {
-      return errorInfoFromCode(
-        "SERVER_ERROR",
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "SERVER_ERROR",
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
   }
@@ -1317,6 +1337,7 @@ export function createCustomerBookingApi(
             error.code,
             error.serverMessage,
             retryAfter,
+            error.correlationId,
           ),
           "get-public-slot",
         );

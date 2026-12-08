@@ -7,7 +7,7 @@ import DiscoveryHero from "../../discovery-shell/components/DiscoveryHero";
 import DiscoveryIntro from "../../discovery-shell/components/DiscoveryIntro";
 import CatalogImage from "../../customer-catalog/components/CatalogImage";
 import { formatPrice } from "../../customer-catalog/catalogLogic";
-import { SourceNotice, PublicError, Pagination } from "../../public-catalog/Feedback";
+import { PublicError, Pagination } from "../../public-catalog/Feedback";
 import { publicDetailHref } from "../../public-catalog/query";
 import { usePublicDiscovery } from "../hooks/usePublicDiscovery";
 import shell from "../../discovery-shell/shell.module.css";
@@ -62,7 +62,7 @@ export default function PublicDiscoveryPage() {
   const heading = useRef<HTMLHeadingElement>(null), pageFocus = useRef(false);
   useEffect(() => { if (resource.status === "ready" && pageFocus.current) { pageFocus.current = false; if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true }); } }, [resource.status]);
   return <><DiscoveryHero /><DiscoveryIntro /><section id="results" className={`${shell.container} ${styles.results}`} aria-labelledby="discovery-title">
-    <SourceNotice /><h2 id="discovery-title" ref={heading} tabIndex={-1}>{vi.discovery.search.title}</h2>
+    <h2 id="discovery-title" ref={heading} tabIndex={-1}>{vi.discovery.search.title}</h2>
     <div className={styles.categories} aria-label={vi.discovery.toolbar.categories}>
       <button type="button" aria-pressed={!state.query.categoryId} onClick={() => state.apply({ categoryId: "" })}>{vi.common.actions.all}</button>
       {categories.status === "ready" && categories.data.map(c => <button type="button" key={c.id} aria-pressed={state.query.categoryId === c.id} onClick={() => state.apply({ categoryId: c.id })}>{c.name}</button>)}

@@ -83,6 +83,9 @@ export function notificationApiMessage(
   fallback = vi.notifications.errors.serverError,
 ): string {
   if (error instanceof ApiError) {
+    const reference = error.correlationId
+      ? ` Mã tham chiếu: ${error.correlationId}.`
+      : "";
     if (error.status === 401 || error.code === "SESSION_ENDED") {
       return vi.notifications.errors.sessionEnded;
     }
@@ -92,19 +95,24 @@ export function notificationApiMessage(
     if (error.status === 404 || error.code === "NOTIFICATION_NOT_FOUND") {
       return vi.notifications.errors.notFound;
     }
+    if (error.status === 409) {
+      return "Trạng thái thông báo đã thay đổi. Vui lòng tải lại và kiểm tra trước khi thử lại.";
+    }
     if (error.status === 429 || error.code === "RATE_LIMITED") {
-      return formatMessage(vi.notifications.errors.rateLimited, {
-        seconds: error.retryAfterSeconds ?? 5,
-      });
+      return error.retryAfterSeconds
+        ? formatMessage(vi.notifications.errors.rateLimited, {
+            seconds: error.retryAfterSeconds,
+          })
+        : "Bạn đang thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại.";
     }
     if (error.status === 400 || error.status === 422) {
       return vi.notifications.errors.invalidRequest;
     }
     if (error.kind === "network") {
-      return vi.notifications.errors.network;
+      return `${vi.notifications.errors.network}${reference}`;
     }
     if (error.status !== null && error.status >= 500) {
-      return vi.notifications.errors.serverError;
+      return `${vi.notifications.errors.serverError}${reference}`;
     }
   }
   return fallback;

@@ -596,25 +596,92 @@ test("Layer-1 src/proxy.ts redirects missing/malformed cookies with 307 + no-sto
     assert.equal(prodCookieInProd.status, 200);
     assert.equal(prodCookieInProd.headers.get("location"), null);
 
-    // Matcher explicitly targets protected prefixes and excludes public/API routes
-    assert.ok(proxyConfig.matcher.includes("/"));
-    assert.ok(proxyConfig.matcher.includes("/dashboard/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/staff/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/admin/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/account/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/bookings/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/notifications/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/security/:path*"));
+    // Nonce CSP + Security Headers present on both next() and redirect() responses
+    const nextNonce = prodCookieInProd.headers.get("x-nonce");
+    assert.ok(nextNonce && nextNonce.length >= 22);
+    assert.ok(
+      prodCookieInProd.headers
+        .get("content-security-policy")
+        ?.includes(`'nonce-${nextNonce}'`),
+    );
     assert.equal(
-      proxyConfig.matcher.some(
-        (pattern) =>
-          pattern.includes("/api") ||
-          pattern.includes("/login") ||
-          pattern.includes("/discover") ||
-          pattern.includes("/avatars"),
-      ),
+      prodCookieInProd.headers.get("x-content-type-options"),
+      "nosniff",
+    );
+    assert.equal(prodCookieInProd.headers.get("x-frame-options"), "DENY");
+    assert.equal(
+      prodCookieInProd.headers.get("referrer-policy"),
+      "strict-origin-when-cross-origin",
+    );
+    assert.equal(
+      prodCookieInProd.headers.get("cross-origin-opener-policy"),
+      "same-origin",
+    );
+    assert.equal(
+      prodCookieInProd.headers.get("strict-transport-security"),
+      "max-age=31536000; includeSubDomains",
+    );
+
+    const redirectNonce = devCookieInProd.headers.get("x-nonce");
+    assert.ok(redirectNonce && redirectNonce !== nextNonce);
+    assert.ok(
+      devCookieInProd.headers
+        .get("content-security-policy")
+        ?.includes(`'nonce-${redirectNonce}'`),
+    );
+    assert.equal(
+      devCookieInProd.headers.get("strict-transport-security"),
+      "max-age=31536000; includeSubDomains",
+    );
+
+    // Production over local HTTP must omit HSTS and upgrade-insecure-requests
+    const prodHttpRes = proxy(new NextRequest("http://localhost:3000/discover"));
+    assert.equal(prodHttpRes.status, 200);
+    assert.equal(prodHttpRes.headers.get("strict-transport-security"), null);
+    assert.equal(
+      prodHttpRes.headers
+        .get("content-security-policy")
+        ?.includes("upgrade-insecure-requests"),
       false,
     );
+
+    // Matcher covers HTML document routes while excluding /api/*, /_next/*, SW, and static assets
+    assert.equal(proxyConfig.matcher.length, 1);
+    const matcherPattern = proxyConfig.matcher[0];
+    assert.ok(typeof matcherPattern === "string");
+    const regex = new RegExp(`^${matcherPattern.replace("^", "")}$`);
+    for (const shouldMatch of [
+      "/",
+      "/login",
+      "/register",
+      "/discover",
+      "/providers/7",
+      "/dashboard",
+      "/dashboard/bookings",
+      "/staff/bookings",
+      "/admin/users",
+      "/account/pets",
+      "/bookings/42",
+      "/notifications",
+      "/security",
+    ]) {
+      assert.equal(regex.test(shouldMatch), true, `matcher must match ${shouldMatch}`);
+    }
+    for (const shouldExclude of [
+      "/api/bff/session",
+      "/api/recovery/auth/forgot-password",
+      "/_next/static/chunks/app.js",
+      "/_next/image",
+      "/favicon.ico",
+      "/firebase-messaging-sw.js",
+      "/avatars/ngoc-mai.png",
+      "/logo.png",
+      "/dashboard/arc.svg",
+      "/styles.css",
+      "/bundle.js",
+    ]) {
+      assert.equal(regex.test(shouldExclude), false, `matcher must exclude ${shouldExclude}`);
+    }
   } finally {
     if (previousNodeEnv === undefined) delete envRecord.NODE_ENV;
     else envRecord.NODE_ENV = previousNodeEnv;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Bell, Check, CheckCheck, RefreshCw } from "lucide-react";
 import { vi, formatMessage } from "@/lib/locale";
 import { FormFeedback } from "@/components/ui/Feedback";
@@ -9,15 +9,11 @@ import Skeleton from "@/components/ui/Skeleton";
 import Toast from "@/components/ui/Toast";
 import { formatNotificationDateTime } from "@/features/provider-notifications/notificationLogic";
 import { NotificationIcon } from "@/features/provider-notifications/components/NotificationsList";
-import { useCatalogWorkspace } from "@/features/discovery-shell/CatalogWorkspace";
-import { listOwnBookings } from "@/features/customer-booking/bookingLogic";
 import { useSession } from "@/features/session/SessionProvider";
 import NotificationPreferencesCard from "../notifications/NotificationPreferencesCard";
 import {
   liveNotificationDestination,
-  notificationDestination,
   notificationIconKind,
-  selectInbox,
   type InboxNotification,
   type ReadFilter,
 } from "../notifications/model";
@@ -43,30 +39,21 @@ export default function CustomerInboxPage({
 }) {
   const { store, state } = useCustomerInbox();
   const session = useSession();
-  const catalog = useCatalogWorkspace();
-  const bookings = listOwnBookings(catalog.state.booking, catalog.actor);
-  const [demoFilter, setDemoFilter] = useState<ReadFilter>("all");
-  const attempted = useRef<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
-  const isDemo = state.mode === "demo";
   const canFetchLive =
-    !isDemo &&
     session.status === "authenticated" &&
     session.session?.user?.role === "CUSTOMER";
 
-  const filter: ReadFilter = isDemo ? demoFilter : state.filter;
+  const filter: ReadFilter = state.filter;
   const count = state.unreadCount;
-  const item = isDemo
-    ? state.items.find((row) => row.id === notificationId)
-    : state.detailItem?.id === notificationId
+  const item =
+    state.detailItem?.id === notificationId
       ? state.detailItem
       : state.items.find((row) => row.id === notificationId);
-  const ready = isDemo
-    ? state.status === "ready"
-    : notificationId
-      ? state.detailStatus === "ready" || state.detailStatus === "missing"
-      : state.status === "ready";
+  const ready = notificationId
+    ? state.detailStatus === "ready" || state.detailStatus === "missing"
+    : state.status === "ready";
   const busy = !!state.pending;
 
   useEffect(() => {
@@ -74,27 +61,13 @@ export default function CustomerInboxPage({
   }, [notificationId]);
 
   useEffect(() => {
-    if (isDemo || !state.sessionReady || !state.sessionIdentity) return;
+    if (!state.sessionReady || !state.sessionIdentity) return;
     if (notificationId) {
       void store.openDetail(notificationId);
       return;
     }
     void store.load({ page: 1, status: "all", preserveAnchor: false });
-  }, [isDemo, state.sessionReady, state.sessionIdentity, notificationId, store]);
-
-  useEffect(() => {
-    if (
-      isDemo &&
-      notificationId &&
-      item &&
-      ready &&
-      !busy &&
-      attempted.current !== notificationId
-    ) {
-      attempted.current = notificationId;
-      void store.read(notificationId);
-    }
-  }, [isDemo, notificationId, item, ready, busy, store]);
+  }, [state.sessionReady, state.sessionIdentity, notificationId, store]);
 
   useEffect(() => {
     if (ready && !busy && document.activeElement === document.body) {
@@ -102,42 +75,15 @@ export default function CustomerInboxPage({
     }
   }, [ready, busy, filter]);
 
-  const demoDestination = notificationDestination(item?.target ?? null, {
-    providerIds: new Set(
-      catalog.state.catalog.providers
-        .filter((provider) => provider.approval === "APPROVED")
-        .map((provider) => provider.id),
-    ),
-    bookingIds: new Set(bookings.map((booking) => booking.id)),
-  });
-  const demoDestinationHref =
-    demoDestination.kind === "available"
-      ? new URL(demoDestination.href, "https://pawflow.invalid")
-      : null;
-  if (demoDestinationHref && item) {
-    demoDestinationHref.searchParams.set("fromInbox", item.id);
-  }
-
-  const liveDestination = item
+  const destination = item
     ? liveNotificationDestination(item, "CUSTOMER")
     : { kind: "none" as const };
-  const liveDestinationHref = item ? buildLiveTargetHref(item) : null;
+  const resolvedDestinationHref = item ? buildLiveTargetHref(item) : null;
 
-  const destination = isDemo ? demoDestination : liveDestination;
-  const resolvedDestinationHref = isDemo
-    ? demoDestinationHref
-      ? demoDestinationHref.pathname + demoDestinationHref.search
-      : null
-    : liveDestinationHref;
-
-  const visibleItems = isDemo ? selectInbox(state.items, filter) : state.items;
-  const listHref = isDemo ? "/notifications?catalog=demo" : "/notifications";
+  const visibleItems = state.items;
+  const listHref = "/notifications";
 
   function handleLoad() {
-    if (isDemo) {
-      void store.load();
-      return;
-    }
     if (notificationId) {
       void store.openDetail(notificationId);
       return;
@@ -146,10 +92,6 @@ export default function CustomerInboxPage({
   }
 
   function handleFilterChange(next: ReadFilter) {
-    if (isDemo) {
-      setDemoFilter(next);
-      return;
-    }
     void store.setFilter(next);
   }
 
@@ -158,12 +100,10 @@ export default function CustomerInboxPage({
   }
 
   const isLoadingView = notificationId
-    ? isDemo
-      ? state.status === "loading"
-      : state.detailStatus === "loading" ||
-        (state.detailStatus === "idle" && canFetchLive)
+    ? state.detailStatus === "loading" ||
+      (state.detailStatus === "idle" && canFetchLive)
     : state.status === "loading" ||
-      (!isDemo && state.status === "idle" && canFetchLive);
+      (state.status === "idle" && canFetchLive);
 
   return (
     <section className={styles.page} aria-labelledby="inbox-title">
@@ -187,8 +127,6 @@ export default function CustomerInboxPage({
         </span>
       </header>
 
-      {isDemo && <p className={styles.mockNote}>{text.mockNote}</p>}
-
       <div className={styles.card} aria-busy={busy}>
         {!notificationId && (
           <div className={styles.toolbar}>
@@ -206,17 +144,15 @@ export default function CustomerInboxPage({
               ))}
             </div>
             <div className={styles.toolbarActions}>
-              {!isDemo && (
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  disabled={busy}
-                  onClick={handleLoad}
-                >
-                  <RefreshCw size={16} aria-hidden="true" />
-                  {text.reloadButton}
-                </button>
-              )}
+              <button
+                type="button"
+                className={styles.secondary}
+                disabled={busy}
+                onClick={handleLoad}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+                {text.reloadButton}
+              </button>
               <button
                 type="button"
                 className={styles.secondary}
@@ -245,15 +181,6 @@ export default function CustomerInboxPage({
         </FormFeedback>
 
         {isLoadingView && <Skeleton label={text.loading} />}
-
-        {isDemo && state.status === "idle" && (
-          <div className={styles.empty}>
-            <p>{text.cancelled}</p>
-            <button type="button" className={styles.primary} onClick={handleLoad}>
-              {text.reload}
-            </button>
-          </div>
-        )}
 
         {busy && state.pending?.kind !== "load" && state.pending?.kind !== "detail" && (
           <p role="status" className={styles.pending}>
@@ -307,9 +234,7 @@ export default function CustomerInboxPage({
                     message={
                       destination.kind === "none"
                         ? text.noTarget
-                        : destination.kind === "missing"
-                          ? text.unavailableTarget
-                          : text.unsupportedTarget
+                        : text.unsupportedTarget
                     }
                   />
                 )}
@@ -323,11 +248,7 @@ export default function CustomerInboxPage({
           ) : visibleItems.length === 0 ? (
             <div className={styles.empty}>
               <Bell size={36} aria-hidden="true" />
-              <h2>
-                {filter !== "all" || (isDemo && state.items.length > 0)
-                  ? text.noResults
-                  : text.empty}
-              </h2>
+              <h2>{filter !== "all" ? text.noResults : text.empty}</h2>
               {filter !== "all" && (
                 <button
                   type="button"
@@ -342,12 +263,9 @@ export default function CustomerInboxPage({
             <>
               <ul className={styles.list} aria-label={text.listLabel}>
                 {visibleItems.map((row) => {
-                  const rowDetailHref = isDemo
-                    ? "/notifications/" +
-                      encodeURIComponent(row.id) +
-                      "?catalog=demo"
-                    : "/notifications/" + encodeURIComponent(row.id);
-                  const rowVisitHref = !isDemo ? buildLiveTargetHref(row) : null;
+                  const rowDetailHref =
+                    "/notifications/" + encodeURIComponent(row.id);
+                  const rowVisitHref = buildLiveTargetHref(row);
                   return (
                     <li
                       key={row.id}
@@ -395,7 +313,7 @@ export default function CustomerInboxPage({
                   );
                 })}
               </ul>
-              {!isDemo && state.totalPages > 1 && (
+              {state.totalPages > 1 && (
                 <nav
                   className={styles.pagination}
                   aria-label={text.listLabel}
@@ -429,94 +347,7 @@ export default function CustomerInboxPage({
           ))}
       </div>
 
-      {!isDemo && <NotificationPreferencesCard />}
-
-      {isDemo && (
-        <details className={styles.tools}>
-          <summary>{text.tools}</summary>
-          <p>{text.toolsHelp}</p>
-          <div className={styles.toolRow}>
-            <label>
-              <input
-                type="checkbox"
-                checked={state.failLoad}
-                disabled={busy}
-                onChange={(event) =>
-                  store.setFailure("load", event.target.checked)
-                }
-              />
-              {text.failLoad}
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={state.failUpdate}
-                disabled={busy}
-                onChange={(event) =>
-                  store.setFailure("update", event.target.checked)
-                }
-              />
-              {text.failUpdate}
-            </label>
-          </div>
-          <div className={styles.toolRow}>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={busy}
-              onClick={handleLoad}
-            >
-              {text.reload}
-            </button>
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={() => store.arrive()}
-            >
-              {text.add}
-            </button>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={!bookings.length}
-              onClick={() => store.arrive(bookings[0]?.id)}
-            >
-              {text.addBooking}
-            </button>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={!busy}
-              onClick={() => store.cancel()}
-            >
-              {text.cancel}
-            </button>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={busy}
-              onClick={() => {
-                store.reset(true);
-              }}
-            >
-              {text.emptyAction}
-            </button>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={busy}
-              onClick={() => {
-                store.reset();
-                setDemoFilter("all");
-                attempted.current = null;
-              }}
-            >
-              {text.reset}
-            </button>
-          </div>
-          {!bookings.length && <p>{text.noBooking}</p>}
-        </details>
-      )}
+      <NotificationPreferencesCard />
 
       <Toast
         message={state.notice}

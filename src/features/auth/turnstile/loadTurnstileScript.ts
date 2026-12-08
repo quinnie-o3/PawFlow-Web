@@ -28,6 +28,7 @@ type ScriptLike = {
   src: string;
   async: boolean;
   defer: boolean;
+  nonce?: string;
   addEventListener: (type: "load" | "error", listener: () => void) => void;
   removeEventListener: (type: "load" | "error", listener: () => void) => void;
   remove: () => void;
@@ -36,6 +37,7 @@ type ScriptLike = {
 /** Minimal DOM surface, injectable for tests. */
 export type ScriptHost = {
   getTurnstile: () => TurnstileApi | undefined;
+  getNonce?: () => string | null;
   findScript: (id: string) => ScriptLike | null;
   createScript: () => ScriptLike;
   appendScript: (script: ScriptLike) => void;
@@ -50,6 +52,11 @@ let pending: Promise<TurnstileApi> | null = null;
 function browserHost(): ScriptHost {
   return {
     getTurnstile: () => (window as unknown as { turnstile?: TurnstileApi }).turnstile,
+    getNonce: () => {
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]');
+      const value = meta?.content?.trim();
+      return value || null;
+    },
     findScript: (id) => document.getElementById(id) as unknown as ScriptLike | null,
     createScript: () => document.createElement("script") as unknown as ScriptLike,
     appendScript: (script) => document.head.appendChild(script as unknown as HTMLScriptElement),
@@ -102,6 +109,8 @@ export function loadTurnstileScript(host: ScriptHost = browserHost(), timeoutMs 
       script.src = TURNSTILE_SCRIPT_URL;
       script.async = true;
       script.defer = true;
+      const nonce = host.getNonce?.();
+      if (nonce) script.nonce = nonce;
       host.appendScript(script);
     }
   });

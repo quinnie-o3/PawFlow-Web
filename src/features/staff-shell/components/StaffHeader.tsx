@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Menu } from "lucide-react";
+import UserAvatar from "@/components/ui/UserAvatar";
 import { useSession } from "@/features/session/SessionProvider";
 import StaffNavigation from "./StaffNavigation";
 import styles from "../staffShell.module.css";
@@ -41,7 +42,7 @@ export default function StaffHeader() {
     <div className={styles.desktopNavigation}><StaffNavigation label="Menu Staff" compact /></div>
     <div className={styles.headerActions}>
       <span className={styles.identity}>{formatMessage(vi.staff.shell.staffIdentity, { name: staffName })}</span>
-      <Image src="/avatars/ngoc-mai.png" width={44} height={44} alt="" className={styles.avatar} />
+      <UserAvatar size={44} className={styles.avatar} />
       <span className={styles.language} title={vi.staff.shell.header.languageUnavailable}>VI / EN</span>
       <details ref={menu} className={styles.mobileMenu}
         onBlur={(event) => {

@@ -393,6 +393,7 @@ export type AdminApiErrorInfo = Readonly<{
   retryAfterSeconds: number | null;
   /** Caller should reload authoritative server state via GET rather than auto-retrying mutations. */
   shouldReconcile: boolean;
+  correlationId?: string | null;
 }>;
 
 export class AdminWorkspaceApiError extends Error {
@@ -402,6 +403,7 @@ export class AdminWorkspaceApiError extends Error {
   readonly status: number | null;
   readonly retryAfterSeconds: number | null;
   readonly shouldReconcile: boolean;
+  readonly correlationId: string | null;
   readonly causeError: unknown;
 
   constructor(info: AdminApiErrorInfo, causeError?: unknown) {
@@ -413,6 +415,9 @@ export class AdminWorkspaceApiError extends Error {
     this.status = info.status;
     this.retryAfterSeconds = info.retryAfterSeconds;
     this.shouldReconcile = info.shouldReconcile;
+    this.correlationId =
+      info.correlationId ??
+      (causeError instanceof ApiError ? causeError.correlationId : null);
     this.causeError = causeError;
   }
 }
@@ -1597,48 +1602,57 @@ export function classifyAdminError(
       status: error.status,
       retryAfterSeconds: error.retryAfterSeconds,
       shouldReconcile: error.shouldReconcile,
+      ...(error.correlationId ? { correlationId: error.correlationId } : {}),
     };
   }
 
   if (error instanceof ApiError) {
+    const withCorrelation = (info: AdminApiErrorInfo): AdminApiErrorInfo =>
+      error.correlationId ? { ...info, correlationId: error.correlationId } : info;
     if (error.kind === "config") {
-      return errorInfoFromCode("CONFIG_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("CONFIG_ERROR", operation, error.status, null));
     }
     if (error.kind === "network") {
-      return errorInfoFromCode("NETWORK_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("NETWORK_ERROR", operation, error.status, null));
     }
     if (error.kind === "invalid-response") {
-      return errorInfoFromCode(
-        "INVALID_RESPONSE",
-        operation,
-        error.status,
-        null,
+      return withCorrelation(
+        errorInfoFromCode(
+          "INVALID_RESPONSE",
+          operation,
+          error.status,
+          null,
+        ),
       );
     }
     if (error.code && KNOWN_ERROR_CODES.has(error.code)) {
-      return errorInfoFromCode(
-        error.code as (typeof ADMIN_API_ERROR_CODES)[number],
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          error.code as (typeof ADMIN_API_ERROR_CODES)[number],
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
     if (error.status === 401) {
-      return errorInfoFromCode("SESSION_ENDED", operation, 401, null);
+      return withCorrelation(errorInfoFromCode("SESSION_ENDED", operation, 401, null));
     }
     if (error.status === 403) {
-      return errorInfoFromCode("FORBIDDEN_ROLE", operation, 403, null);
+      return withCorrelation(errorInfoFromCode("FORBIDDEN_ROLE", operation, 403, null));
     }
     if (error.status === 404) {
-      return errorInfoFromCode(
-        defaultNotFoundCode(operation),
-        operation,
-        404,
-        null,
+      return withCorrelation(
+        errorInfoFromCode(
+          defaultNotFoundCode(operation),
+          operation,
+          404,
+          null,
+        ),
       );
     }
     if (error.status === 409) {
-      return errorInfoFromCode("CONFLICT", operation, 409, null);
+      return withCorrelation(errorInfoFromCode("CONFLICT", operation, 409, null));
     }
     if (
       error.status === 400 ||
@@ -1646,22 +1660,26 @@ export function classifyAdminError(
       error.status === 415 ||
       error.status === 422
     ) {
-      return errorInfoFromCode("INVALID_REQUEST", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("INVALID_REQUEST", operation, error.status, null));
     }
     if (error.status === 429) {
-      return errorInfoFromCode(
-        "RATE_LIMITED",
-        operation,
-        429,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "RATE_LIMITED",
+          operation,
+          429,
+          error.retryAfterSeconds,
+        ),
       );
     }
     if (error.status !== null && error.status >= 500) {
-      return errorInfoFromCode(
-        "SERVER_ERROR",
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "SERVER_ERROR",
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
   }

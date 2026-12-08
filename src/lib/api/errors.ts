@@ -3,7 +3,8 @@ export type ApiErrorKind = "http" | "network" | "config" | "invalid-response";
 export class ApiError extends Error {
   constructor(readonly kind: ApiErrorKind, readonly status: number | null = null,
     readonly code: string | null = null, readonly serverMessage: string | null = null,
-    readonly retryAfterSeconds: number | null = null) {
+    readonly retryAfterSeconds: number | null = null,
+    readonly correlationId: string | null = null) {
     super(kind);
     this.name = "ApiError";
   }

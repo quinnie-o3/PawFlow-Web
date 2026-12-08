@@ -57,7 +57,26 @@ export class PushTransportError extends Error {
   }
 }
 
+type FisRamCredentials = Readonly<{
+  authToken: string | null;
+  authTokenExpiresAt: number | null;
+  refreshToken: string | null;
+}>;
+
+type PersistedPushInstallationMetadata = Readonly<{
+  projectId: string;
+  appId: string;
+  fid: string;
+  subscriptionEndpoint: string | null;
+  updatedAt: string;
+}>;
+
 let memoryInstallation: StoredPushInstallation | null = null;
+const ramCredentialsByKey = new Map<string, FisRamCredentials>();
+
+function installationRamKey(projectId: string, appId: string, fid: string): string {
+  return `${projectId}:${appId}:${fid}`;
+}
 
 const BASE64URL_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -211,18 +230,16 @@ function parseStoredInstallation(raw: string | null): StoredPushInstallation | n
     ) {
       return null;
     }
+    const ramKey = installationRamKey(parsed.projectId, parsed.appId, parsed.fid);
+    const ramCreds = ramCredentialsByKey.get(ramKey);
     return {
       projectId: parsed.projectId,
       appId: parsed.appId,
       fid: parsed.fid,
-      authToken: typeof parsed.authToken === "string" ? parsed.authToken : null,
-      authTokenExpiresAt:
-        typeof parsed.authTokenExpiresAt === "number" &&
-        Number.isFinite(parsed.authTokenExpiresAt)
-          ? parsed.authTokenExpiresAt
-          : null,
-      refreshToken:
-        typeof parsed.refreshToken === "string" ? parsed.refreshToken : null,
+      // FIS authToken and refreshToken live in RAM only — never read from localStorage.
+      authToken: ramCreds?.authToken ?? null,
+      authTokenExpiresAt: ramCreds?.authTokenExpiresAt ?? null,
+      refreshToken: ramCreds?.refreshToken ?? null,
       subscriptionEndpoint:
         typeof parsed.subscriptionEndpoint === "string"
           ? parsed.subscriptionEndpoint
@@ -264,10 +281,30 @@ export function writeStoredInstallation(
   deps?: PushTransportDeps,
 ): void {
   memoryInstallation = value;
+  const ramKey = installationRamKey(value.projectId, value.appId, value.fid);
+  if (value.authToken || value.refreshToken || value.authTokenExpiresAt !== null) {
+    ramCredentialsByKey.set(ramKey, {
+      authToken: value.authToken,
+      authTokenExpiresAt: value.authTokenExpiresAt,
+      refreshToken: value.refreshToken,
+    });
+  } else {
+    ramCredentialsByKey.delete(ramKey);
+  }
   const storage = resolveStorage(deps);
   if (!storage) return;
+  const nonSecretMetadata: PersistedPushInstallationMetadata = {
+    projectId: value.projectId,
+    appId: value.appId,
+    fid: value.fid,
+    subscriptionEndpoint: value.subscriptionEndpoint,
+    updatedAt: value.updatedAt,
+  };
   try {
-    storage.setItem(PUSH_INSTALLATION_STORAGE_KEY, JSON.stringify(value));
+    storage.setItem(
+      PUSH_INSTALLATION_STORAGE_KEY,
+      JSON.stringify(nonSecretMetadata),
+    );
   } catch {
     /* In-memory copy remains available when storage quota is unavailable. */
   }
@@ -275,6 +312,7 @@ export function writeStoredInstallation(
 
 export function clearStoredInstallation(deps?: PushTransportDeps): void {
   memoryInstallation = null;
+  ramCredentialsByKey.clear();
   const storage = resolveStorage(deps);
   if (!storage) return;
   try {

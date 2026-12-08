@@ -38,10 +38,12 @@ test("transport handles typed decoding, empty 204/205/200 and malformed success 
 });
 test("HTTP status wins over malformed error JSON; network errors are separate; no automatic retries", async () => {
   let calls = 0;
-  const client = createApiClient({ apiUrl: base, fetchImpl: async () => { calls++; return new Response("<html>", { status: 503, headers: { "Retry-After": "5" } }); } });
-  await assert.rejects(client.request("/item"), (e: unknown) => e instanceof ApiError && e.kind === "http" && e.status === 503 && e.retryAfterSeconds === 5);
+  let sentRequestId = "";
+  const client = createApiClient({ apiUrl: base, fetchImpl: async (_url, init) => { calls++; sentRequestId = (init.headers as Record<string, string>)["X-Request-ID"]; return new Response("<html>", { status: 503, headers: { "Retry-After": "5", "X-Correlation-Id": "corr-503-test" } }); } });
+  await assert.rejects(client.request("/item"), (e: unknown) => e instanceof ApiError && e.kind === "http" && e.status === 503 && e.retryAfterSeconds === 5 && e.correlationId === "corr-503-test");
   assert.equal(calls, 1);
-  await assert.rejects(createApiClient({ apiUrl: base, fetchImpl: async () => { throw Error("offline"); } }).request("/item"), (e: unknown) => e instanceof ApiError && e.kind === "network");
+  assert.ok(sentRequestId.length >= 8);
+  await assert.rejects(createApiClient({ apiUrl: base, fetchImpl: async () => { throw Error("offline"); } }).request("/item"), (e: unknown) => e instanceof ApiError && e.kind === "network" && typeof e.correlationId === "string" && e.correlationId.length >= 8);
   const errors = createApiClient({ apiUrl: base, fetchImpl: async () => new Response(JSON.stringify({ code: "RATE_LIMITED", message: ["a", " b "], retryAfterSeconds: 3 }), { status: 429 }) });
   await assert.rejects(errors.request("/item"), (e: unknown) => e instanceof ApiError && e.serverMessage === "a; b" && e.retryAfterSeconds === 3);
 });

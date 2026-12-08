@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { useId, useState } from "react";
 import { Bell, BriefcaseBusiness, Building2, CalendarClock, CalendarDays, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
 import UserAvatar from "@/components/ui/UserAvatar";
+import { useSession } from "@/features/session/SessionProvider";
 import styles from "./Sidebar.module.css";
 
 const sidebarItems = [
@@ -25,6 +26,20 @@ export default function Sidebar({ provider = false }: { provider?: boolean }) {
   const navigationId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const isCollapsed = provider && collapsed;
+  const sessionState = useSession();
+  const user =
+    sessionState.status === "authenticated"
+      ? (sessionState.session?.user ?? null)
+      : null;
+  const displayName = user?.fullName?.trim() || vi.provider.shell.role;
+  const roleSubtitle =
+    user?.role === "PROVIDER_OWNER"
+      ? "Chủ cơ sở"
+      : user?.role === "PROVIDER_STAFF"
+        ? vi.staff.shell.sidebar.staffRole
+        : user?.role === "ADMIN"
+          ? "Quản trị"
+          : vi.common.navigation.overview;
 
   return (
     <aside
@@ -66,11 +81,11 @@ export default function Sidebar({ provider = false }: { provider?: boolean }) {
       >
         {!provider && <UserAvatar size={54} />}
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-[4px]">
-          <p className="whitespace-nowrap text-[18px] font-bold leading-[24px] text-white">
-            Dane Nguyen
+          <p className="truncate whitespace-nowrap text-[18px] font-bold leading-[24px] text-white">
+            {displayName}
           </p>
           <div className="flex items-center gap-[4px] text-[13px] leading-[22px]">
-            <span className="text-white">Dashboard</span>
+            <span className="text-white">{roleSubtitle}</span>
             <span className="whitespace-nowrap font-semibold text-[#D6CCFF]">
               {vi.provider.shell.role}</span>
           </div>

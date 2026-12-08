@@ -1,10 +1,9 @@
 import { vi, formatMessage } from "@/lib/locale";
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Menu } from "lucide-react";
+import UserAvatar from "@/components/ui/UserAvatar";
 import { useSession } from "@/features/session/SessionProvider";
-import { useCustomerWorkspace } from "@/features/customer-workspace/CustomerWorkspaceProvider";
 import CustomerAsset from "./CustomerAsset";
 import CustomerSidebar from "./CustomerSidebar";
 import styles from "../customerShell.module.css";
@@ -12,8 +11,12 @@ import styles from "../customerShell.module.css";
 const outsideItems = [vi.customer.shell.header.home, vi.customer.shell.header.services, vi.customer.shell.header.providers, vi.customer.shell.header.booking, vi.customer.shell.header.contact];
 
 export default function CustomerHeader() {
-  const { profile: demoProfile } = useCustomerWorkspace();
-  const profile = useSession().session?.user ?? demoProfile;
+  const sessionState = useSession();
+  const fullName =
+    sessionState.status === "authenticated" &&
+    sessionState.session?.user?.fullName?.trim()
+      ? sessionState.session.user.fullName.trim()
+      : vi.customer.shell.sidebar.role;
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -33,8 +36,8 @@ export default function CustomerHeader() {
       </nav>
       <div className={styles.headerActions}>
         <span title={vi.customer.shell.header.calendarUnavailable} className={styles.calendarAction}><button type="button" disabled aria-label={vi.customer.shell.header.calendarLabel}><CustomerAsset name="calendar" /></button></span>
-        <Link href="/account" prefetch={false} aria-label={formatMessage(vi.customer.shell.header.accountLabel, { fullName: profile.fullName })} className={styles.avatarLink}>
-          <Image src="/avatars/ngoc-mai.png" alt="" aria-hidden="true" width={54} height={54} className={styles.avatar} />
+        <Link href="/account" prefetch={false} aria-label={formatMessage(vi.customer.shell.header.accountLabel, { fullName })} className={styles.avatarLink}>
+          <UserAvatar size={54} className={styles.avatar} />
         </Link>
         <span className={styles.language} title={vi.common.language.unavailable}><button type="button" disabled aria-label={vi.customer.shell.header.languageLabel}>VI / EN</button></span>
         <details ref={menu} className={styles.mobileMenu} onKeyDown={(event) => {

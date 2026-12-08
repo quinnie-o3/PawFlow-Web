@@ -93,8 +93,16 @@ test("recovery proxy targets the configured fixed endpoint once, passes retry me
     assert.equal(response.status, 429);
     assert.equal(response.headers.get("retry-after"), "7");
     assert.equal(response.headers.get("cache-control"), "no-store");
+    const corrHeader = response.headers.get("x-correlation-id");
+    assert.ok(corrHeader && /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(corrHeader));
+    assert.equal(response.headers.get("x-request-id"), corrHeader);
+    assert.ok(response.headers.get("content-security-policy")?.includes("default-src 'none'"));
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.deepEqual(await response.json(), {
+      message: "Bạn đang thao tác quá nhanh. Vui lòng thử lại sau.",
       code: "RATE_LIMITED",
+      correlationId: corrHeader,
       retryAfterSeconds: 7,
     });
   } finally {

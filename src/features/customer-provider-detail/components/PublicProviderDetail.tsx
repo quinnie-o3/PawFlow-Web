@@ -8,7 +8,7 @@ import CatalogImage from "../../customer-catalog/components/CatalogImage";
 import DiscoveryHero from "../../discovery-shell/components/DiscoveryHero";
 import { usePublicCatalog } from "../../public-catalog/PublicCatalogProvider";
 import { usePublicResource } from "../../public-catalog/usePublicResource";
-import { Pagination, PublicError, SourceNotice } from "../../public-catalog/Feedback";
+import { Pagination, PublicError } from "../../public-catalog/Feedback";
 import { publicDetailHref, publicReturnTo, validId } from "../../public-catalog/query";
 import type { Page, PublicReview, Service, Slot } from "../../public-catalog/api";
 import LiveBookingPanel from "../../customer-booking/components/LiveBookingPanel";
@@ -204,7 +204,7 @@ export default function PublicProviderDetail({ providerId }: { providerId: strin
   </article>;
   return <>
     {provider.state.status === "ready" && <DiscoveryHero providerName={provider.state.data.businessName} />}
-    <div className={`${shell.container} ${styles.detailBody} ${provider.state.status !== "ready" ? styles.initialState : ""}`}><Link className={styles.back} href={returnTo}>{vi.discovery.detail.backToResults}</Link><SourceNotice />
+    <div className={`${shell.container} ${styles.detailBody} ${provider.state.status !== "ready" ? styles.initialState : ""}`}><Link className={styles.back} href={returnTo}>{vi.discovery.detail.backToResults}</Link>
       {!valid && <p role="alert">{t.invalidDetail}</p>}
       {provider.state.status === "loading" && <p role="status">{vi.discovery.detail.loading}</p>}
       {provider.state.status === "error" && <PublicError {...provider.state} onRetry={provider.retry} />}

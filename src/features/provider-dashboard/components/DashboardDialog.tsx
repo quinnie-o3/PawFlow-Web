@@ -33,11 +33,9 @@ export default function DashboardDialog({ title, subtitle, children, onClose }: 
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const resolvedSubtitle =
-    subtitle === undefined
-      ? vi.provider.dashboard.dialog.mockFacility
-      : subtitle && subtitle.trim().length > 0
-        ? subtitle
-        : null;
+    typeof subtitle === "string" && subtitle.trim().length > 0
+      ? subtitle.trim()
+      : null;
 
   useEffect(() => {
     const dialog = ref.current;

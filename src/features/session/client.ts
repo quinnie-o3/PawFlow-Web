@@ -291,16 +291,35 @@ export async function retrySession() {
 }
 export function apiMessage(error: unknown) {
   if (error instanceof ApiError) {
-    if (error.status === 400 || error.status === 422)
-      return "Thông tin chưa hợp lệ. Vui lòng kiểm tra các trường đã nhập.";
+    const reference = error.correlationId
+      ? ` Mã tham chiếu: ${error.correlationId}.`
+      : "";
+    if (error.status === 400)
+      return "Yêu cầu chưa hợp lệ. Vui lòng kiểm tra lại thông tin đã nhập.";
+    if (error.status === 422)
+      return "Dữ liệu chưa đúng định dạng hoặc chưa đáp ứng điều kiện. Vui lòng kiểm tra các trường đã nhập.";
     if (error.status === 401)
-      return "Phiên đã kết thúc. Vui lòng đăng nhập lại.";
+      return "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.";
     if (error.status === 403)
       return "Bạn không có quyền thực hiện thao tác này.";
     if (error.status === 404)
       return "Dữ liệu không tồn tại hoặc bạn không có quyền truy cập.";
     if (error.status === 409)
       return "Dữ liệu hoặc phiên đã thay đổi. Vui lòng tải lại và kiểm tra trước khi thử lại.";
+    if (error.status === 429)
+      return error.retryAfterSeconds
+        ? `Bạn thao tác quá nhanh. Vui lòng chờ ${error.retryAfterSeconds} giây trước khi thử lại.`
+        : "Bạn thao tác quá nhanh. Vui lòng chờ ít phút trước khi thử lại.";
+    if (error.status !== null && error.status >= 500) {
+      const wait = error.retryAfterSeconds
+        ? ` Vui lòng chờ ${error.retryAfterSeconds} giây trước khi thử lại.`
+        : " Vui lòng thử lại sau.";
+      return `Hệ thống đang tạm gián đoạn.${wait}${reference}`;
+    }
+    if (error.kind === "network")
+      return `Không thể kết nối tới máy chủ. Dữ liệu nhập được giữ lại; vui lòng kiểm tra mạng trước khi thử lại.${reference}`;
+    if (error.kind === "invalid-response")
+      return `Phản hồi từ máy chủ không hợp lệ. Vui lòng tải lại trang và thử lại.${reference}`;
     if (error.retryAfterSeconds)
       return `Vui lòng chờ ${error.retryAfterSeconds} giây trước khi thử lại.`;
   }

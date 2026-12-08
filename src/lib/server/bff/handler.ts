@@ -2,6 +2,14 @@ import { isIP } from "node:net";
 import { apiBaseUrl } from "../../api/config";
 import { createApiClient } from "../../api/transport";
 import { ApiError } from "../../api/errors";
+import {
+  acceptCorrelationId,
+  CORRELATION_ID_HEADER,
+  fallbackErrorCodeForStatus,
+  REQUEST_ID_HEADER,
+  resolveCorrelationId,
+} from "../../observability/correlation";
+import { buildApiSecurityHeaders } from "../../security/headers";
 import { decodeUser } from "../../../features/session/model";
 import {
   sessionStore,
@@ -1327,6 +1335,28 @@ const noStore = {
   "Referrer-Policy": "no-referrer",
   Vary: "Cookie",
 };
+function bffResponseHeaders(
+  correlationId: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  return {
+    ...buildApiSecurityHeaders(),
+    ...noStore,
+    [CORRELATION_ID_HEADER]: correlationId,
+    [REQUEST_ID_HEADER]: correlationId,
+    ...extra,
+  };
+}
+function sanitizedErrorMessageForStatus(status: number): string {
+  if (status === 401) return "Phiên đăng nhập đã kết thúc.";
+  if (status === 403) return "Yêu cầu bị từ chối.";
+  if (status === 404) return "Không tìm thấy tài nguyên.";
+  if (status === 405) return "Phương thức không được hỗ trợ.";
+  if (status === 413) return "Dữ liệu gửi lên vượt quá giới hạn cho phép.";
+  if (status === 415) return "Định dạng dữ liệu không được hỗ trợ.";
+  if (status === 429) return "Bạn đang thao tác quá nhanh. Vui lòng thử lại sau.";
+  return "Không thể hoàn tất yêu cầu.";
+}
 const production = () => process.env.NODE_ENV === "production";
 const cookieName = () =>
   production() ? "__Host-pawflow-session" : "pawflow-session";
@@ -2647,7 +2677,11 @@ function publicResponse(
   }
   return pick(body, ["message", "expiresAt"]);
 }
-const errorResponse = (error: unknown, path = "") => {
+const errorResponse = (
+  error: unknown,
+  path = "",
+  fallbackCorrelationId?: string,
+) => {
   const status =
     error instanceof SessionEnded
       ? 401
@@ -2658,7 +2692,7 @@ const errorResponse = (error: unknown, path = "") => {
             ? 503
             : (error.status ?? 503)
           : 503;
-  const code =
+  const specificCode =
     error instanceof SessionEnded
       ? "SESSION_ENDED"
       : error instanceof SessionBusy
@@ -2672,22 +2706,25 @@ const errorResponse = (error: unknown, path = "") => {
             notificationErrorCode(path, error) ??
             pushDeviceErrorCode(path, error))
           : null;
+  const code = specificCode ?? fallbackErrorCodeForStatus(status);
+  const correlationId = resolveCorrelationId(
+    error instanceof ApiError ? error.correlationId : null,
+    fallbackCorrelationId,
+  );
   const retry = error instanceof ApiError ? error.retryAfterSeconds : null;
   return Response.json(
     {
-      message:
-        status === 401
-          ? "Phiên đăng nhập đã kết thúc."
-          : "Không thể hoàn tất yêu cầu.",
+      message: sanitizedErrorMessageForStatus(status),
       code,
+      correlationId,
       ...(retry ? { retryAfterSeconds: retry } : {}),
     },
     {
       status,
-      headers: {
-        ...noStore,
-        ...(retry ? { "Retry-After": String(retry) } : {}),
-      },
+      headers: bffResponseHeaders(
+        correlationId,
+        retry ? { "Retry-After": String(retry) } : {},
+      ),
     },
   );
 };
@@ -2696,23 +2733,52 @@ export async function handleBff(
   path: string,
   deps?: BffHandlerDeps,
 ): Promise<Response> {
+  let correlationId = resolveCorrelationId(
+    request.headers.get(CORRELATION_ID_HEADER),
+    request.headers.get(REQUEST_ID_HEADER),
+  );
   try {
-    const backend = (
-      path: string,
-      method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
-      body?: unknown,
-      token?: string,
+    const backend = async (
+      upstreamPath: string,
+      upstreamMethod: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
+      upstreamBody?: unknown,
+      upstreamToken?: string,
       extraHeaders: Record<string, string> = {},
-    ) =>
-      upstream(path, method, body, token, {
-        ...clientHeaders(request),
-        ...extraHeaders,
-      });
+    ) => {
+      try {
+        const result = await upstream(
+          upstreamPath,
+          upstreamMethod,
+          upstreamBody,
+          upstreamToken,
+          {
+            ...clientHeaders(request),
+            [REQUEST_ID_HEADER]: correlationId,
+            ...extraHeaders,
+          },
+        );
+        const fromBe =
+          acceptCorrelationId(result.headers.get(REQUEST_ID_HEADER)) ??
+          acceptCorrelationId(result.headers.get(CORRELATION_ID_HEADER));
+        if (fromBe) correlationId = fromBe;
+        return result;
+      } catch (err) {
+        if (err instanceof ApiError) {
+          const fromBe = acceptCorrelationId(err.correlationId);
+          if (fromBe) correlationId = fromBe;
+        }
+        throw err;
+      }
+    };
     const method = request.method as "GET" | "POST" | "PATCH" | "DELETE";
     if (method !== "GET" && !trustedOrigin(request))
       return Response.json(
-        { code: "CSRF_REJECTED" },
-        { status: 403, headers: noStore },
+        {
+          message: sanitizedErrorMessageForStatus(403),
+          code: "CSRF_REJECTED",
+          correlationId,
+        },
+        { status: 403, headers: bffResponseHeaders(correlationId) },
       );
     const bodylessMutation =
       isAdminBodylessPatch(path, method) ||
@@ -2759,8 +2825,14 @@ export async function handleBff(
       extra: Record<string, string> = {},
     ) =>
       status === 204
-        ? new Response(null, { status, headers: { ...noStore, ...extra } })
-        : Response.json(data, { status, headers: { ...noStore, ...extra } });
+        ? new Response(null, {
+            status,
+            headers: bffResponseHeaders(correlationId, extra),
+          })
+        : Response.json(data, {
+            status,
+            headers: bffResponseHeaders(correlationId, extra),
+          });
     const access = async (current: Session) =>
       store.access(current.id_hash, current.generation, async (tokens) => {
         const result = await backend("/auth/refresh", "POST", {
@@ -3404,7 +3476,11 @@ export async function handleBff(
         fields = ["registrationKind", "registrationValue", "platform"];
       } else {
         return reply(
-          { message: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+          {
+            message: sanitizedErrorMessageForStatus(405),
+            code: "METHOD_NOT_ALLOWED",
+            correlationId,
+          },
           405,
           { Allow: "GET, POST" },
         );
@@ -3414,7 +3490,11 @@ export async function handleBff(
     if (pushDeviceDetail) {
       if (method !== "DELETE") {
         return reply(
-          { message: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+          {
+            message: sanitizedErrorMessageForStatus(405),
+            code: "METHOD_NOT_ALLOWED",
+            correlationId,
+          },
           405,
           { Allow: "DELETE" },
         );
@@ -3427,7 +3507,15 @@ export async function handleBff(
       fields = [];
       isPushDeviceDelete = true;
     }
-    if (!endpoint) return reply({ message: "Not found" }, 404);
+    if (!endpoint)
+      return reply(
+        {
+          message: sanitizedErrorMessageForStatus(404),
+          code: "NOT_FOUND",
+          correlationId,
+        },
+        404,
+      );
     let forwardBody: Record<string, unknown> | undefined = body;
     if (body)
       allowedFields(
@@ -3522,6 +3610,6 @@ export async function handleBff(
       throw error;
     }
   } catch (error) {
-    return errorResponse(error, path);
+    return errorResponse(error, path, correlationId);
   }
 }

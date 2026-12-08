@@ -1,6 +1,14 @@
 import { apiBaseUrl, apiUrl } from "../../../lib/api/config";
 import { ApiError } from "../../../lib/api/errors";
 import {
+  acceptCorrelationId,
+  CORRELATION_ID_HEADER,
+  fallbackErrorCodeForStatus,
+  REQUEST_ID_HEADER,
+  resolveCorrelationId,
+} from "../../../lib/observability/correlation";
+import { buildApiSecurityHeaders } from "../../../lib/security/headers";
+import {
   trustedOrigin,
   readBody,
   clientHeaders,
@@ -12,10 +20,56 @@ const allowed = {
   "verify-email": ["token"],
 } as const;
 type Operation = keyof typeof allowed;
-const noStore = {
-  "Cache-Control": "no-store",
-  "Referrer-Policy": "no-referrer",
-};
+
+function recoveryHeaders(
+  correlationId: string,
+  extra: Record<string, string> = {},
+): Headers {
+  return new Headers({
+    ...buildApiSecurityHeaders(),
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    [CORRELATION_ID_HEADER]: correlationId,
+    [REQUEST_ID_HEADER]: correlationId,
+    ...extra,
+  });
+}
+
+function recoveryErrorResponse(
+  status: number,
+  correlationId: string,
+  options: Readonly<{
+    code?: string | null;
+    message?: string;
+    retryAfterSeconds?: number;
+    headers?: Record<string, string>;
+  }> = {},
+): Response {
+  const code = options.code ?? fallbackErrorCodeForStatus(status);
+  const message =
+    options.message ??
+    (status === 403
+      ? "Yêu cầu bị từ chối."
+      : status === 404
+        ? "Không tìm thấy tài nguyên."
+        : status === 429
+          ? "Bạn đang thao tác quá nhanh. Vui lòng thử lại sau."
+          : "Không thể hoàn tất yêu cầu.");
+  return Response.json(
+    {
+      message,
+      code,
+      correlationId,
+      ...(typeof options.retryAfterSeconds === "number"
+        ? { retryAfterSeconds: options.retryAfterSeconds }
+        : {}),
+    },
+    {
+      status,
+      headers: recoveryHeaders(correlationId, options.headers),
+    },
+  );
+}
 
 /** Public recovery mutations only. There is no caller-controlled upstream URL. */
 export async function recoveryProxy(
@@ -23,25 +77,28 @@ export async function recoveryProxy(
   operation: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  if (!Object.hasOwn(allowed, operation))
-    return Response.json(
-      { message: "Not found" },
-      { status: 404, headers: noStore },
-    );
+  let correlationId = resolveCorrelationId(
+    request.headers.get(CORRELATION_ID_HEADER),
+    request.headers.get(REQUEST_ID_HEADER),
+  );
+  if (!Object.hasOwn(allowed, operation)) {
+    return recoveryErrorResponse(404, correlationId, { code: "NOT_FOUND" });
+  }
   try {
-    if (!trustedOrigin(request))
-      return new Response(null, { status: 403, headers: noStore });
+    if (!trustedOrigin(request)) {
+      return recoveryErrorResponse(403, correlationId, {
+        code: "CSRF_REJECTED",
+      });
+    }
   } catch {
-    return new Response(null, { status: 503, headers: noStore });
+    return recoveryErrorResponse(503, correlationId, { code: "SERVER_ERROR" });
   }
   let payload: unknown;
   try {
     payload = await readBody(request);
   } catch (error) {
-    return new Response(null, {
-      status: error instanceof ApiError ? (error.status ?? 400) : 400,
-      headers: noStore,
-    });
+    const status = error instanceof ApiError ? (error.status ?? 400) : 400;
+    return recoveryErrorResponse(status, correlationId);
   }
   const keys = allowed[operation as Operation] as readonly string[];
   if (
@@ -50,10 +107,9 @@ export async function recoveryProxy(
     Array.isArray(payload) ||
     Object.keys(payload).some((key) => !keys.includes(key))
   ) {
-    return Response.json(
-      { message: "Invalid request" },
-      { status: 400, headers: noStore },
-    );
+    return recoveryErrorResponse(400, correlationId, {
+      code: "INVALID_REQUEST",
+    });
   }
   try {
     const base = apiBaseUrl(process.env.PAWFLOW_API_URL ?? "");
@@ -67,6 +123,7 @@ export async function recoveryProxy(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        [REQUEST_ID_HEADER]: correlationId,
         ...clientHeaders(request),
       },
       body: JSON.stringify(payload),
@@ -74,11 +131,21 @@ export async function recoveryProxy(
       redirect: "error",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
     });
-    const headers = new Headers(noStore);
+    const fromBe =
+      acceptCorrelationId(response.headers.get(REQUEST_ID_HEADER)) ??
+      acceptCorrelationId(response.headers.get(CORRELATION_ID_HEADER));
+    if (fromBe) correlationId = fromBe;
+
     const retryAfter = response.headers.get("Retry-After");
-    if (retryAfter) headers.set("Retry-After", retryAfter);
-    if (response.status === 204 || response.status === 205)
-      return new Response(null, { status: response.status, headers });
+    const extraHeaders: Record<string, string> = retryAfter
+      ? { "Retry-After": retryAfter }
+      : {};
+    if (response.status === 204 || response.status === 205) {
+      return new Response(null, {
+        status: response.status,
+        headers: recoveryHeaders(correlationId, extraHeaders),
+      });
+    }
     let data: unknown = null;
     try {
       data = await response.json();
@@ -88,32 +155,34 @@ export async function recoveryProxy(
     if (
       response.ok &&
       (!data || typeof data !== "object" || Array.isArray(data))
-    )
-      return Response.json(
-        { message: "Invalid response" },
-        { status: 502, headers },
-      );
+    ) {
+      return recoveryErrorResponse(502, correlationId, {
+        code: "SERVER_ERROR",
+        headers: extraHeaders,
+      });
+    }
     const source =
       data && typeof data === "object" ? (data as Record<string, unknown>) : {};
-    // Allow only error metadata and the public success message; never reflect arbitrary backend fields.
+    if (!response.ok) {
+      return recoveryErrorResponse(response.status, correlationId, {
+        code: typeof source.code === "string" ? source.code : null,
+        retryAfterSeconds:
+          typeof source.retryAfterSeconds === "number"
+            ? source.retryAfterSeconds
+            : undefined,
+        headers: extraHeaders,
+      });
+    }
+    // Allow only sanitized public success fields; never reflect arbitrary backend fields.
     const body = {
-      ...(source.message
-        ? {
-            message: response.ok
-              ? "Yêu cầu đã được tiếp nhận."
-              : "Không thể hoàn tất yêu cầu.",
-          }
-        : {}),
+      ...(source.message ? { message: "Yêu cầu đã được tiếp nhận." } : {}),
       ...(typeof source.code === "string" ? { code: source.code } : {}),
-      ...(typeof source.retryAfterSeconds === "number"
-        ? { retryAfterSeconds: source.retryAfterSeconds }
-        : {}),
     };
-    return Response.json(body, { status: response.status, headers });
+    return Response.json(body, {
+      status: response.status,
+      headers: recoveryHeaders(correlationId, extraHeaders),
+    });
   } catch {
-    return Response.json(
-      { message: "Service unavailable" },
-      { status: 503, headers: noStore },
-    );
+    return recoveryErrorResponse(503, correlationId, { code: "SERVER_ERROR" });
   }
 }

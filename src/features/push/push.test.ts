@@ -341,6 +341,23 @@ test("zero-package transport registers SW, calls FIS v1 + FCM Web Registration v
   assert.equal(calls.length, 2);
   assert.ok(readStoredInstallation({ storage })?.fid === first.fid);
 
+  // FE-040 / FE-055: FIS authToken & refreshToken MUST stay in RAM only, never in localStorage
+  const rawPersisted = storage.map.get(PUSH_INSTALLATION_STORAGE_KEY);
+  assert.ok(rawPersisted, "non-secret metadata should be persisted");
+  assert.equal(rawPersisted.includes("authToken"), false, "authToken must never touch localStorage");
+  assert.equal(rawPersisted.includes("refreshToken"), false, "refreshToken must never touch localStorage");
+  assert.equal(rawPersisted.includes("fis-auth-token-1"), false, "authToken value must never touch localStorage");
+  assert.equal(rawPersisted.includes("fis-refresh-token-1"), false, "refreshToken value must never touch localStorage");
+  const parsedPersisted = JSON.parse(rawPersisted) as Record<string, unknown>;
+  assert.deepEqual(
+    Object.keys(parsedPersisted).sort(),
+    ["appId", "fid", "projectId", "subscriptionEndpoint", "updatedAt"],
+  );
+  assert.equal(parsedPersisted.fid, first.fid);
+  // In-memory credentials remain available in RAM for reuse/teardown within the same tab
+  assert.equal(readStoredInstallation({ storage })?.authToken, "fis-auth-token-1");
+  assert.equal(readStoredInstallation({ storage })?.refreshToken, "fis-refresh-token-1");
+
   // Verify PushManager.subscribe failure aborts BEFORE any FIS v1 POST call (0 wasted FIS requests)
   const failStorage = makeMemoryStorage();
   let wastedFisCalls = 0;

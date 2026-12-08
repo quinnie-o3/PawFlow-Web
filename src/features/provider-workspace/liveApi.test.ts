@@ -1160,13 +1160,13 @@ describe("handleBff provider routes, query forwarding, projections and error map
           "The reporting period start date must not be after the end date",
         expectedCode: "INVALID_DATE_RANGE",
       },
-      // 5xx must NEVER map or leak upstream text
+      // 5xx must NEVER map upstream domain text or leak details (falls back to deterministic SERVER_ERROR)
       {
         path: "providers/me",
         method: "GET",
         status: 500,
         upstreamMessage: "Provider profile not found (SQL stack leak)",
-        expectedCode: null,
+        expectedCode: "SERVER_ERROR",
       },
     ];
 

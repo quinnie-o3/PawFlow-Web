@@ -91,7 +91,7 @@ export function createPublicApi(config: Parameters<typeof createApiClient>[0] = 
       throwIfCancelled(signal); return result.body as T;
     } catch (error) {
       // Public limiter windows can exceed the shared transport's 15-minute UI cap.
-      if (error instanceof ApiError && retryAfter !== null && retryAfter > (error.retryAfterSeconds ?? 0)) throw new ApiError(error.kind, error.status, error.code, error.serverMessage, retryAfter);
+      if (error instanceof ApiError && retryAfter !== null && retryAfter > (error.retryAfterSeconds ?? 0)) throw new ApiError(error.kind, error.status, error.code, error.serverMessage, retryAfter, error.correlationId);
       throw error;
     }
   }

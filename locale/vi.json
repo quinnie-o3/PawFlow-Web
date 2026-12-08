@@ -1470,8 +1470,8 @@
       "loading": "Đang tải giao diện Admin…"
     },
     "metadata": {
-      "title": "PawFlow Admin · Giao diện mô phỏng",
-      "description": "Khu vực Admin với dữ liệu mẫu chỉ đọc."
+      "title": "PawFlow Admin — Quản trị hệ thống",
+      "description": "Khu vực quản trị hệ thống PawFlow dành cho quản trị viên."
     },
     "overview": {
       "title": "Tổng quan hệ thống",

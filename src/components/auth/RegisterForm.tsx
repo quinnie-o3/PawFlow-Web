@@ -80,9 +80,6 @@ export default function RegisterForm() {
         </button>
         <p aria-live="polite" className="min-h-[18px] text-center text-[12px] leading-[18px] text-red-600">{validationError ?? error}</p>
         <p className="text-center text-[16px] leading-[22px] text-[var(--text-secondary)]">{formatMessageParts(vi.auth.register.loginPrompt, { loginLink: <Link key="login" href="/login" className="hover:text-[var(--accent-hover)] hover:underline">{vi.auth.login.submit}</Link> })}</p>
-        <div className="flex items-center gap-5 py-0.5 text-[12px] leading-[18px] text-[var(--text-disabled)]"><span className="h-px flex-1 bg-[var(--border)]" />{vi.auth.register.or}<span className="h-px flex-1 bg-[var(--border)]" /></div>
-        <button type="button" className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[5px] border bg-[var(--surface)] px-[30px] py-[10px] text-[15px] font-bold leading-[22px] text-[var(--text-secondary)]">
-          {vi.auth.register.google}</button>
       </div>
     </form>
   );

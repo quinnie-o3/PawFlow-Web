@@ -1,22 +1,25 @@
 import { vi } from "@/lib/locale";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import UserAvatar from "@/components/ui/UserAvatar";
 import { useSession } from "@/features/session/SessionProvider";
-import { useCustomerWorkspace } from "@/features/customer-workspace/CustomerWorkspaceProvider";
 import UnreadBadge from "@/features/customer-notifications/UnreadBadge";
 import CustomerAsset from "./CustomerAsset";
 import styles from "../customerShell.module.css";
 
 export default function CustomerSidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { profile: demoProfile } = useCustomerWorkspace();
-  const profile = useSession().session?.user ?? demoProfile;
+  const sessionState = useSession();
+  const fullName =
+    sessionState.status === "authenticated" &&
+    sessionState.session?.user?.fullName?.trim()
+      ? sessionState.session.user.fullName.trim()
+      : vi.customer.shell.sidebar.role;
   const path = usePathname();
   return <div className={styles.sidebarContent}>
     <div className={styles.identity}>
-      <Image src="/avatars/ngoc-mai.png" alt="" aria-hidden="true" width={54} height={54} className={styles.avatar} />
+      <UserAvatar size={54} className={styles.avatar} />
       <div className={styles.identityText}>
-        <p className={styles.customerName}>{profile.fullName}</p>
+        <p className={styles.customerName}>{fullName}</p>
         <div className={styles.role}><span>{vi.customer.shell.sidebar.role}</span><span>{vi.customer.shell.sidebar.you}</span><CustomerAsset name="identity" /></div>
       </div>
     </div>

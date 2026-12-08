@@ -555,11 +555,18 @@ try {
   console.log(
     "PASS client-IP forwarding is opt-in and accepts one ingress-normalized IP",
   );
-  assert.equal(
-    (await request("session", "POST", {}, { origin: "https://evil.example" }))
-      .status,
-    403,
-  );
+  const csrfCheck = await request("session", "POST", {}, { origin: "https://evil.example", "x-correlation-id": "corr-csrf-http-01" });
+  assert.equal(csrfCheck.status, 403);
+  assert.equal(csrfCheck.headers.get("x-correlation-id"), "corr-csrf-http-01");
+  assert.equal(csrfCheck.headers.get("x-request-id"), "corr-csrf-http-01");
+  assert.ok(csrfCheck.headers.get("content-security-policy")?.includes("default-src 'none'"));
+  assert.equal(csrfCheck.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(csrfCheck.headers.get("x-frame-options"), "DENY");
+  assert.equal(csrfCheck.headers.get("referrer-policy"), "no-referrer");
+  const csrfJson = await csrfCheck.json();
+  assert.equal(csrfJson.code, "CSRF_REJECTED");
+  assert.equal(csrfJson.correlationId, "corr-csrf-http-01");
+  assert.equal(typeof csrfJson.message, "string");
   assert.equal(
     (await request("session", "POST", {}, { "sec-fetch-site": "cross-site" }))
       .status,
@@ -820,6 +827,7 @@ try {
         "sec-fetch-site": "same-origin",
         cookie,
         "x-bff-generation": generation,
+        "x-correlation-id": "corr-c8a-delete-01",
       },
     }),
     "push-devices/901",
@@ -827,6 +835,12 @@ try {
   assert.equal(c8aDelete.status, 204);
   assert.match(c8aDelete.headers.get("cache-control"), /no-store/);
   assert.equal(c8aDelete.headers.get("vary"), "Cookie");
+  assert.equal(c8aDelete.headers.get("x-correlation-id"), "corr-c8a-delete-01");
+  assert.equal(c8aDelete.headers.get("x-request-id"), "corr-c8a-delete-01");
+  assert.ok(c8aDelete.headers.get("content-security-policy")?.includes("default-src 'none'"));
+  assert.equal(c8aDelete.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(c8aDelete.headers.get("x-frame-options"), "DENY");
+  assert.equal(c8aDelete.headers.get("referrer-policy"), "no-referrer");
   assert.equal(
     (
       await handleBff(
