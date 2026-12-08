@@ -133,6 +133,60 @@ globalThis.fetch = async (url, init) => {
       userId: "42",
     });
   }
+  if (endpoint.endsWith("/push-devices") && init.method === "GET") {
+    return Response.json([
+      {
+        id: "901",
+        platform: "WEB",
+        registrationKind: "FID",
+        current: true,
+        stale: false,
+        registeredAt: "2026-12-08T01:00:00.000Z",
+        lastSeenAt: "2026-12-08T01:05:00.000Z",
+        registrationHash: "SECRET_HASH",
+        registrationCiphertext: "v1:k1:SECRET_CIPHER",
+        authSessionId: backendId,
+        userId: "42",
+      },
+    ]);
+  }
+  if (endpoint.endsWith("/push-devices") && init.method === "POST") {
+    const parsed = init.body ? JSON.parse(String(init.body)) : {};
+    if (parsed.registrationValue === "cTransferredFidValue12") {
+      return Response.json(
+        {
+          statusCode: 409,
+          error: "Conflict",
+          message:
+            "This installation was registered by another account since; log in again to use it",
+          code: "REGISTRATION_TRANSFERRED",
+        },
+        { status: 409 },
+      );
+    }
+    return Response.json(
+      {
+        result: "CREATED",
+        device: {
+          id: "901",
+          platform: parsed.platform,
+          registrationKind: parsed.registrationKind,
+          current: true,
+          stale: false,
+          registeredAt: "2026-12-08T01:00:00.000Z",
+          lastSeenAt: "2026-12-08T01:05:00.000Z",
+          registrationHash: "SECRET_HASH",
+          userId: "42",
+        },
+        internalLeak: "SECRET",
+      },
+      { status: 200 },
+    );
+  }
+  if (endpoint.endsWith("/push-devices/901") && init.method === "DELETE") {
+    assert.equal(init.body, undefined);
+    return new Response(null, { status: 204 });
+  }
   // Cluster 7B: 16 private Reviews & Complaints routes
   if (endpoint.endsWith("/bookings/501/reviews") && init.method === "POST")
     return Response.json(
@@ -646,6 +700,169 @@ try {
   );
   console.log(
     "PASS 7 notification & preference BFF routes enforce validation, CSRF and projection",
+  );
+  // Cluster 8A: 3 Push Devices BFF routes (GET/POST/DELETE) + auth, CSRF, 405, strict DTO, projection, 409 REGISTRATION_TRANSFERRED
+  const c8aList = await request("push-devices", "GET");
+  assert.equal(c8aList.status, 200);
+  assert.match(c8aList.headers.get("cache-control"), /no-store/);
+  assert.equal(c8aList.headers.get("vary"), "Cookie");
+  const c8aListText = await c8aList.text();
+  assert(!c8aListText.includes("SECRET_HASH"));
+  assert(!c8aListText.includes("SECRET_CIPHER"));
+  assert(!c8aListText.includes("authSessionId"));
+  assert.deepEqual(JSON.parse(c8aListText), [
+    {
+      id: "901",
+      platform: "WEB",
+      registrationKind: "FID",
+      current: true,
+      stale: false,
+      registeredAt: "2026-12-08T01:00:00.000Z",
+      lastSeenAt: "2026-12-08T01:05:00.000Z",
+    },
+  ]);
+
+  const c8aRegister = await request("push-devices", "POST", {
+    registrationKind: "FID",
+    registrationValue: "cVxq3f8mT0uYhL2s9pQ1zA",
+    platform: "WEB",
+  });
+  assert.equal(c8aRegister.status, 200);
+  assert.match(c8aRegister.headers.get("cache-control"), /no-store/);
+  assert.equal(c8aRegister.headers.get("vary"), "Cookie");
+  const c8aRegisterText = await c8aRegister.text();
+  assert(!c8aRegisterText.includes("SECRET"));
+  assert.equal(JSON.parse(c8aRegisterText).result, "CREATED");
+  assert.equal(JSON.parse(c8aRegisterText).device.id, "901");
+
+  // Strict DTO validation: reject extra fields & bad regex BEFORE upstream
+  for (const badPayload of [
+    { registrationKind: "FID", registrationValue: "cVxq3f8mT0uYhL2s9pQ1zA", platform: "WEB", token: "bad" },
+    { registrationKind: "FID", registrationValue: "cVxq3f8mT0uYhL2s9pQ1zA", platform: "WEB", userAgent: "Mozilla" },
+    { registrationKind: "FID", registrationValue: "short", platform: "WEB" },
+    { registrationKind: "FCM_TOKEN", registrationValue: "short_token", platform: "WEB" },
+    { registrationKind: "FID", registrationValue: "cVxq3f8mT0uYhL2s9pQ1zA", platform: "DESKTOP" },
+  ]) {
+    assert.equal((await request("push-devices", "POST", badPayload)).status, 400);
+  }
+  assert.equal(
+    (
+      await request(
+        "push-devices",
+        "POST",
+        {
+          registrationKind: "FID",
+          registrationValue: "cVxq3f8mT0uYhL2s9pQ1zA",
+          platform: "WEB",
+        },
+        { origin: "https://evil.example" },
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/push-devices", {
+          method: "GET",
+          headers: { cookie: "" },
+        }),
+        "push-devices",
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/push-devices", {
+          method: "DELETE",
+          headers: {
+            origin: "https://app.example",
+            "sec-fetch-site": "same-origin",
+            cookie,
+            "x-bff-generation": generation,
+          },
+        }),
+        "push-devices",
+      )
+    ).status,
+    405,
+  );
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/push-devices/901", {
+          method: "GET",
+          headers: { cookie, "x-bff-generation": generation },
+        }),
+        "push-devices/901",
+      )
+    ).status,
+    405,
+  );
+
+  // Preserve 409 REGISTRATION_TRANSFERRED without revoking BFF session
+  const c8aConflict = await request("push-devices", "POST", {
+    registrationKind: "FID",
+    registrationValue: "cTransferredFidValue12",
+    platform: "WEB",
+  });
+  assert.equal(c8aConflict.status, 409);
+  assert.equal((await c8aConflict.json()).code, "REGISTRATION_TRANSFERRED");
+
+  // Bodyless DELETE -> 204 No Content with no-store + Vary: Cookie
+  const c8aDelete = await handleBff(
+    new Request("https://app.example/api/bff/push-devices/901", {
+      method: "DELETE",
+      headers: {
+        origin: "https://app.example",
+        "sec-fetch-site": "same-origin",
+        cookie,
+        "x-bff-generation": generation,
+      },
+    }),
+    "push-devices/901",
+  );
+  assert.equal(c8aDelete.status, 204);
+  assert.match(c8aDelete.headers.get("cache-control"), /no-store/);
+  assert.equal(c8aDelete.headers.get("vary"), "Cookie");
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/push-devices/0", {
+          method: "DELETE",
+          headers: {
+            origin: "https://app.example",
+            "sec-fetch-site": "same-origin",
+            cookie,
+            "x-bff-generation": generation,
+          },
+        }),
+        "push-devices/0",
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/push-devices/901", {
+          method: "DELETE",
+          headers: {
+            origin: "https://evil.example",
+            "sec-fetch-site": "same-origin",
+            cookie,
+            "x-bff-generation": generation,
+          },
+        }),
+        "push-devices/901",
+      )
+    ).status,
+    403,
+  );
+  console.log(
+    "PASS 3 Cluster 8A push-devices BFF routes enforce auth, CSRF, 405, strict DTO, projection, bodyless DELETE 204 and 409 REGISTRATION_TRANSFERRED",
   );
   // Cluster 7B: 16 private Reviews & Complaints BFF policy checks + Role Data Minimization
   const c7bPostReview = await request("bookings/501/reviews", "POST", { rating: 5, comment: "Rất tốt" });

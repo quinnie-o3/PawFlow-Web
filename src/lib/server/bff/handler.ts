@@ -1140,6 +1140,111 @@ const NOTIFICATION_ERROR_CODES: Readonly<
   },
 };
 
+const PUSH_DEVICE_PLATFORMS_SET = new Set(["WEB", "ANDROID", "IOS"]);
+const PUSH_DEVICE_KINDS_SET = new Set(["FID", "FCM_TOKEN"]);
+const PUSH_DEVICE_RESULTS_SET = new Set([
+  "CREATED",
+  "REFRESHED",
+  "ROTATED",
+  "TRANSFERRED",
+]);
+const PUSH_DEVICE_FID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+const PUSH_DEVICE_FCM_TOKEN_PATTERN = /^[A-Za-z0-9_:-]{64,4096}$/;
+
+function isPushDevicePath(path: string): boolean {
+  return path === "push-devices" || /^push-devices\/[^/]+$/.test(path);
+}
+
+function isPushDeviceBodylessDelete(path: string, method: string): boolean {
+  return method === "DELETE" && /^push-devices\/[^/]+$/.test(path);
+}
+
+function isPushDeviceDisallowedMethod(path: string, method: string): boolean {
+  if (path === "push-devices") {
+    return method !== "GET" && method !== "POST";
+  }
+  if (/^push-devices\/[^/]+$/.test(path)) {
+    return method !== "DELETE";
+  }
+  return false;
+}
+
+function validateRegisterPushDeviceBody(body: Record<string, unknown>): {
+  registrationKind: "FID" | "FCM_TOKEN";
+  registrationValue: string;
+  platform: "WEB" | "ANDROID" | "IOS";
+} {
+  allowedFields(
+    body,
+    ["registrationKind", "registrationValue", "platform"],
+    "INVALID_INPUT",
+  );
+  const { registrationKind, registrationValue, platform } = body;
+  if (
+    typeof registrationKind !== "string" ||
+    !PUSH_DEVICE_KINDS_SET.has(registrationKind) ||
+    typeof platform !== "string" ||
+    !PUSH_DEVICE_PLATFORMS_SET.has(platform) ||
+    typeof registrationValue !== "string"
+  ) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const pattern =
+    registrationKind === "FID"
+      ? PUSH_DEVICE_FID_PATTERN
+      : PUSH_DEVICE_FCM_TOKEN_PATTERN;
+  if (!pattern.test(registrationValue)) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return {
+    registrationKind: registrationKind as "FID" | "FCM_TOKEN",
+    registrationValue,
+    platform: platform as "WEB" | "ANDROID" | "IOS",
+  };
+}
+
+const PUSH_DEVICE_ERROR_CODES: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  "404": {
+    "Push device not found": "PUSH_DEVICE_NOT_FOUND",
+  },
+  "409": {
+    "This installation was registered by another account since; log in again to use it":
+      "REGISTRATION_TRANSFERRED",
+  },
+};
+
+function pushDeviceErrorCode(path: string, error: ApiError): string | null {
+  if (!isPushDevicePath(path)) return null;
+  if (error.kind === "invalid-response") return "INVALID_RESPONSE";
+  if (error.kind === "network") return "NETWORK_ERROR";
+  if (error.kind === "config") return "CONFIG_ERROR";
+  if (error.kind !== "http" || error.status === null) return null;
+  if (error.status >= 500) return "SERVER_ERROR";
+  if (error.status === 401) return "SESSION_ENDED";
+  if (error.status === 429) return "RATE_LIMITED";
+  const statusKey = String(error.status);
+  if (error.serverMessage) {
+    const exactByStatus = PUSH_DEVICE_ERROR_CODES[statusKey];
+    if (exactByStatus && Object.hasOwn(exactByStatus, error.serverMessage)) {
+      return exactByStatus[error.serverMessage];
+    }
+  }
+  if (
+    error.status === 400 ||
+    error.status === 413 ||
+    error.status === 415 ||
+    error.status === 422
+  ) {
+    return "INVALID_INPUT";
+  }
+  if (error.status === 403) return "FORBIDDEN_ROLE";
+  if (error.status === 404) return "PUSH_DEVICE_NOT_FOUND";
+  if (error.status === 409) return "CONFLICT";
+  return null;
+}
+
 function notificationErrorCode(path: string, error: ApiError): string | null {
   if (!isNotificationPath(path)) return null;
   if (error.kind === "invalid-response") return "INVALID_RESPONSE";
@@ -2062,6 +2167,57 @@ function publicResponse(
   if (path === "notification-preferences") {
     return projectNotificationPreferences(body);
   }
+  const projectPushDevice = (value: unknown) => {
+    const projected = pick(value, [
+      "id",
+      "platform",
+      "registrationKind",
+      "current",
+      "stale",
+      "registeredAt",
+      "lastSeenAt",
+    ]);
+    if (
+      typeof projected.id !== "string" ||
+      !validBigIntId(projected.id) ||
+      typeof projected.platform !== "string" ||
+      !PUSH_DEVICE_PLATFORMS_SET.has(projected.platform) ||
+      typeof projected.registrationKind !== "string" ||
+      !PUSH_DEVICE_KINDS_SET.has(projected.registrationKind) ||
+      typeof projected.current !== "boolean" ||
+      typeof projected.stale !== "boolean" ||
+      !isIsoTimestamp(projected.registeredAt) ||
+      !isIsoTimestamp(projected.lastSeenAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return {
+      id: projected.id,
+      platform: projected.platform,
+      registrationKind: projected.registrationKind,
+      current: projected.current,
+      stale: projected.stale,
+      registeredAt: projected.registeredAt,
+      lastSeenAt: projected.lastSeenAt,
+    };
+  };
+  if (path === "push-devices") {
+    if (method === "POST") {
+      const source = pick(body, ["result", "device"]);
+      if (
+        typeof source.result !== "string" ||
+        !PUSH_DEVICE_RESULTS_SET.has(source.result)
+      ) {
+        throw new ApiError("invalid-response");
+      }
+      return {
+        result: source.result,
+        device: projectPushDevice(source.device),
+      };
+    }
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectPushDevice);
+  }
   const projectCustomerReview = (value: unknown) => {
     const base = pick(value, [
       "id",
@@ -2513,7 +2669,8 @@ const errorResponse = (error: unknown, path = "") => {
             customerFeedbackErrorCode(path, error) ??
             providerErrorCode(path, error) ??
             adminErrorCode(path, error) ??
-            notificationErrorCode(path, error))
+            notificationErrorCode(path, error) ??
+            pushDeviceErrorCode(path, error))
           : null;
   const retry = error instanceof ApiError ? error.retryAfterSeconds : null;
   return Response.json(
@@ -2557,20 +2714,26 @@ export async function handleBff(
         { code: "CSRF_REJECTED" },
         { status: 403, headers: noStore },
       );
-    const bodylessPatch =
+    const bodylessMutation =
       isAdminBodylessPatch(path, method) ||
-      isNotificationBodylessPatch(path, method);
+      isNotificationBodylessPatch(path, method) ||
+      isPushDeviceBodylessDelete(path, method);
+    const skipBodyForMethodNotAllowed = isPushDeviceDisallowedMethod(
+      path,
+      method,
+    );
     const optionalBodyPatch =
       isNotificationOptionalBodyPatch(path, method) ||
       isAdminOptionalBodyPatch(path, method);
     const strictInputRoute =
       isAdminPath(path) ||
       isNotificationPath(path) ||
+      isPushDevicePath(path) ||
       isCustomerFeedbackPath(path) ||
       isProviderReviewPath(path);
     const body =
-      method !== "GET"
-        ? bodylessPatch
+      method !== "GET" && !skipBodyForMethodNotAllowed
+        ? bodylessMutation
           ? await readBodylessAdminPatch(request)
           : optionalBodyPatch
             ? await readOptionalJsonBody(request)
@@ -2762,7 +2925,8 @@ export async function handleBff(
     const token = store.open(row).accessToken;
     let endpoint = "",
       fields: string[] = [],
-      isProviderDelete = false;
+      isProviderDelete = false,
+      isPushDeviceDelete = false;
     const extraHeaders: Record<string, string> = {};
     if (path === "users/me" && ["GET", "PATCH"].includes(method)) {
       endpoint = "/users/me";
@@ -3230,6 +3394,39 @@ export async function handleBff(
         fields = ["pushEnabled"];
       }
     }
+    if (path === "push-devices") {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = "/push-devices";
+      } else if (method === "POST") {
+        assertNoQueryParams(request);
+        endpoint = "/push-devices";
+        fields = ["registrationKind", "registrationValue", "platform"];
+      } else {
+        return reply(
+          { message: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+          405,
+          { Allow: "GET, POST" },
+        );
+      }
+    }
+    const pushDeviceDetail = /^push-devices\/([^/]+)$/.exec(path);
+    if (pushDeviceDetail) {
+      if (method !== "DELETE") {
+        return reply(
+          { message: "Method not allowed", code: "METHOD_NOT_ALLOWED" },
+          405,
+          { Allow: "DELETE" },
+        );
+      }
+      if (!validBigIntId(pushDeviceDetail[1])) {
+        throw new ApiError("http", 400, "INVALID_INPUT");
+      }
+      assertNoQueryParams(request);
+      endpoint = `/push-devices/${pushDeviceDetail[1]}`;
+      fields = [];
+      isPushDeviceDelete = true;
+    }
     if (!endpoint) return reply({ message: "Not found" }, 404);
     let forwardBody: Record<string, unknown> | undefined = body;
     if (body)
@@ -3243,6 +3440,9 @@ export async function handleBff(
     }
     if (body && path === "notification-preferences" && method === "PATCH") {
       forwardBody = validateNotificationPreferencesBody(body);
+    }
+    if (body && path === "push-devices" && method === "POST") {
+      forwardBody = validateRegisterPushDeviceBody(body);
     }
     if (body && adminMasterDataValidation) {
       validateAdminMasterDataBody(
@@ -3267,7 +3467,9 @@ export async function handleBff(
       const result = await backend(
         endpoint,
         method,
-        isProviderDelete || bodylessPatch ? undefined : forwardBody,
+        isProviderDelete || isPushDeviceDelete || bodylessMutation
+          ? undefined
+          : forwardBody,
         token,
         extraHeaders,
       );
@@ -3287,10 +3489,13 @@ export async function handleBff(
             : {},
         );
       }
-      if (isProviderDelete) {
+      if (isProviderDelete || isPushDeviceDelete) {
         if (result.status !== 204 || result.body !== null)
           throw new ApiError("invalid-response");
         return reply(null, 204);
+      }
+      if (path === "push-devices" && method === "POST" && result.status !== 200) {
+        throw new ApiError("invalid-response");
       }
       // Only endpoints with known, non-secret response shapes reach this branch.
       const projected = publicResponse(path, result.body, method);

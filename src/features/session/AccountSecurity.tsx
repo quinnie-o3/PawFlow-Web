@@ -13,6 +13,7 @@ import { isRequestCancelled } from "../../lib/api/errors";
 import CustomerDialog from "../customer-shell/components/CustomerDialog";
 import VerificationResend from "./VerificationResend";
 import NotificationPreferencesCard from "../notifications/NotificationPreferencesCard";
+import { cleanupLocalPushSession } from "../push/manager";
 import styles from "../customer-account/account.module.css";
 import ui from "../customer-shell/customerShell.module.css";
 
@@ -92,7 +93,8 @@ export default function AccountSecurity() {
       request.current?.abort();
     };
   }, []);
-  function ended() {
+  async function ended() {
+    await cleanupLocalPushSession();
     clearClient("anonymous", { manualLogout: true });
     notifySessionChange();
     router.replace("/login");
@@ -111,7 +113,7 @@ export default function AccountSecurity() {
     try {
       await bffRequest(path, { method, body });
       if (end) {
-        ended();
+        await ended();
         return;
       }
       setNotice("Đã cập nhật phiên đăng nhập.");

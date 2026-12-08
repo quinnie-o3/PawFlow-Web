@@ -17,6 +17,35 @@ let ending = false;
 let manualLogout = false;
 let pendingLogout: string | null = null;
 const logoutKey = "pawflow.pending-logout";
+const pushStateStorageKey = "pawflow.push.installation.v1";
+const logoutCleanupHandlers = new Set<() => void | Promise<void>>();
+
+export function registerLogoutCleanup(
+  handler: () => void | Promise<void>,
+): () => void {
+  logoutCleanupHandlers.add(handler);
+  return () => {
+    logoutCleanupHandlers.delete(handler);
+  };
+}
+
+function runLogoutCleanups() {
+  for (const handler of logoutCleanupHandlers) {
+    try {
+      const result = handler();
+      if (result && typeof (result as Promise<unknown>).catch === "function") {
+        void (result as Promise<unknown>).catch(() => {});
+      }
+    } catch {
+      /* Logout cleanup is strictly best-effort and must never block session teardown. */
+    }
+  }
+  try {
+    window.localStorage.removeItem(pushStateStorageKey);
+  } catch {
+    /* Storage may be unavailable in restricted contexts. */
+  }
+}
 export const hasPendingLogout = () => ending;
 export const isManualLogout = () => manualLogout;
 export function consumeManualLogout() {
@@ -56,9 +85,11 @@ export function notifySessionChange() {
 }
 export function acceptSession(view: SessionView) {
   manualLogout = false;
+  const previousUserId = state.session?.user?.id ?? null;
+  const nextUserId = view.user?.id ?? null;
   if (
     state.session?.generation === view.generation &&
-    state.session.user?.id === view.user?.id &&
+    previousUserId === nextUserId &&
     state.session.user?.role === view.user?.role
   ) {
     state = {
@@ -68,6 +99,9 @@ export function acceptSession(view: SessionView) {
     };
     emit();
     return;
+  }
+  if (previousUserId !== null && previousUserId !== nextUserId) {
+    runLogoutCleanups();
   }
   clearClient(view.user ? "authenticated" : "anonymous");
   state = { ...state, session: view };
@@ -220,6 +254,7 @@ export async function logout() {
   const generation = pendingLogout ?? state.session?.generation ?? "";
   ending = true;
   rememberLogout(generation);
+  runLogoutCleanups();
   clearClient("anonymous", { manualLogout: true });
   channel?.postMessage("ending");
   try {

@@ -10,6 +10,7 @@ export const queryKeys = {
     unread: () => ["v1", "notifications", "unread"] as const,
     detail: (id: string) => ["v1", "notifications", "detail", id] as const,
     preferences: () => ["v1", "notifications", "preferences"] as const,
+    pushDevices: () => ["notifications", "push-devices"] as const,
   },
   bookings: {
     all: () => ["v1", "bookings"] as const,
