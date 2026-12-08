@@ -89,7 +89,10 @@ test("buildDashboardMetricCards formats all 6 KPIs and handles null rate, null r
   assert.equal(full.find((c) => c.id === "cancellation-rate")?.value, "22,22%");
   assert.equal(full.find((c) => c.id === "popular-service")?.value, "Grooming toàn diện");
   assert.equal(full.find((c) => c.id === "returning-customers")?.value, "6");
-  assert.equal(full.find((c) => c.id === "average-rating")?.value, "4,67 / 5");
+  const ratingCard = full.find((c) => c.id === "average-rating");
+  assert.equal(ratingCard?.value, "4,67 / 5");
+  assert.equal(ratingCard?.href, "/dashboard/reviews");
+  assert.ok(ratingCard?.actionLabel && ratingCard.actionLabel.length > 0);
 
   const emptyMetrics = buildDashboardMetricCards(
     makeDashboard({
@@ -214,6 +217,11 @@ test("localizeDssAlert translates all 5 DSS codes to Vietnamese with dynamic con
 
   assert.match(localized[4].summary, /3,5/);
   assert.match(localized[4].summary, /4 đánh giá/);
+  assert.equal(localized[4].href, "/dashboard/reviews");
+  assert.ok(localized[4].actionLabel && localized[4].actionLabel.length > 0);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(localized[i].href, undefined);
+  }
 });
 
 test("buildPrioritySummary and buildBookingRequestsPreview derive live counts and newest pending ordering", () => {

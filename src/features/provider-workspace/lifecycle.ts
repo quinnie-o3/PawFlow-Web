@@ -299,6 +299,13 @@ export const PROVIDER_API_ERROR_CODES: readonly ProviderApiErrorCode[] = [
   "UNKNOWN_ERROR",
 ] as const;
 
+export const PROVIDER_REVIEW_ERROR_CODES: readonly ProviderApiErrorCode[] = [
+  "PROVIDER_REVIEW_RESPOND_FORBIDDEN",
+  "REVIEW_NOT_FOUND",
+  "REVIEW_HIDDEN",
+  "REVIEW_ALREADY_RESPONDED",
+] as const;
+
 const PROVIDER_ERROR_MESSAGES: Readonly<Record<ProviderApiErrorCode, string>> = {
   INVALID_INPUT: vi.provider.workspace.errors.INVALID_INPUT,
   INVALID_REQUEST: vi.provider.workspace.errors.INVALID_REQUEST,
@@ -318,6 +325,8 @@ const PROVIDER_ERROR_MESSAGES: Readonly<Record<ProviderApiErrorCode, string>> = 
     vi.provider.workspace.errors.PROVIDER_SUSPENDED_FORBIDDEN,
   PROVIDER_CONFIRM_FORBIDDEN:
     vi.provider.workspace.errors.PROVIDER_CONFIRM_FORBIDDEN,
+  PROVIDER_REVIEW_RESPOND_FORBIDDEN:
+    vi.provider.workspace.errors.PROVIDER_REVIEW_RESPOND_FORBIDDEN,
   STAFF_ASSOCIATION_REQUIRED:
     vi.provider.workspace.errors.STAFF_ASSOCIATION_REQUIRED,
   FORBIDDEN_ROLE: vi.provider.workspace.errors.FORBIDDEN_ROLE,
@@ -347,6 +356,10 @@ const PROVIDER_ERROR_MESSAGES: Readonly<Record<ProviderApiErrorCode, string>> = 
   BOOKING_NOT_CONFIRMED: vi.provider.workspace.errors.BOOKING_NOT_CONFIRMED,
   NO_RESERVED_CAPACITY: vi.provider.workspace.errors.NO_RESERVED_CAPACITY,
   NO_SHOW_TIME: vi.provider.workspace.errors.NO_SHOW_TIME,
+  REVIEW_NOT_FOUND: vi.provider.workspace.errors.REVIEW_NOT_FOUND,
+  REVIEW_HIDDEN: vi.provider.workspace.errors.REVIEW_HIDDEN,
+  REVIEW_ALREADY_RESPONDED:
+    vi.provider.workspace.errors.REVIEW_ALREADY_RESPONDED,
   RESOURCE_NOT_FOUND: vi.provider.workspace.errors.RESOURCE_NOT_FOUND,
   CONFLICT: vi.provider.workspace.errors.CONFLICT,
   RATE_LIMITED: vi.provider.workspace.errors.RATE_LIMITED,

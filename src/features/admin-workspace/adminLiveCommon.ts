@@ -2,6 +2,7 @@ import { vi } from "../../lib/locale";
 import type { RoleSessionBoundaryDecision } from "../../lib/auth/roleBoundary";
 import type {
   AdminApiErrorInfo,
+  AdminComplaintStatus,
   AdminProviderApprovalStatus,
   AdminUserRole,
   AdminUserStatus,
@@ -66,6 +67,41 @@ export const ADMIN_USER_ROLE_LABELS: Readonly<Record<AdminUserRole, string>> = {
   PROVIDER_OWNER: vi.admin.workspace.common.roles.PROVIDER_OWNER,
   PROVIDER_STAFF: vi.admin.workspace.common.roles.PROVIDER_STAFF,
   ADMIN: vi.admin.workspace.common.roles.ADMIN,
+};
+
+export const ADMIN_REVIEW_VISIBILITY_META: Readonly<{
+  visible: Readonly<{ label: string; tone: AdminTone }>;
+  hidden: Readonly<{ label: string; tone: AdminTone }>;
+}> = {
+  visible: {
+    label: vi.admin.workspace.common.reviewVisibility.visible,
+    tone: "success",
+  },
+  hidden: {
+    label: vi.admin.workspace.common.reviewVisibility.hidden,
+    tone: "danger",
+  },
+};
+
+export const ADMIN_COMPLAINT_STATUS_META: Readonly<
+  Record<AdminComplaintStatus, Readonly<{ label: string; tone: AdminTone }>>
+> = {
+  OPEN: {
+    label: vi.admin.workspace.common.complaintStatuses.OPEN,
+    tone: "warning",
+  },
+  IN_REVIEW: {
+    label: vi.admin.workspace.common.complaintStatuses.IN_REVIEW,
+    tone: "info",
+  },
+  RESOLVED: {
+    label: vi.admin.workspace.common.complaintStatuses.RESOLVED,
+    tone: "success",
+  },
+  REJECTED: {
+    label: vi.admin.workspace.common.complaintStatuses.REJECTED,
+    tone: "danger",
+  },
 };
 
 const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("vi-VN", {

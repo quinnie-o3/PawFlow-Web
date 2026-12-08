@@ -41,6 +41,24 @@ export const ADMIN_MASTER_DATA_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export type AdminMasterDataStatus =
   (typeof ADMIN_MASTER_DATA_STATUSES)[number];
 
+export const ADMIN_COMPLAINT_STATUSES = [
+  "OPEN",
+  "IN_REVIEW",
+  "RESOLVED",
+  "REJECTED",
+] as const;
+export type AdminComplaintStatus = (typeof ADMIN_COMPLAINT_STATUSES)[number];
+
+export const ADMIN_BOOKING_STATUSES = [
+  "PENDING_CONFIRMATION",
+  "CONFIRMED",
+  "REJECTED",
+  "COMPLETED",
+  "CANCELLED",
+  "NO_SHOW",
+] as const;
+export type AdminBookingStatus = (typeof ADMIN_BOOKING_STATUSES)[number];
+
 export const ADMIN_ACTIVITY_ACTIONS = [
   "PROVIDER_APPROVED",
   "PROVIDER_REJECTED",
@@ -173,6 +191,54 @@ export type AdminActivityLogList = Readonly<{
   pagination: AdminActivityLogPagination;
 }>;
 
+export type AdminReviewResponder = Readonly<{
+  id: string;
+  fullName: string;
+}>;
+
+export type AdminReviewBookingRef = Readonly<{
+  id: string;
+  customerId: string;
+  providerId: string;
+  serviceId: string;
+  status: AdminBookingStatus;
+}>;
+
+export type AdminReview = Readonly<{
+  id: string;
+  bookingId: string;
+  rating: number;
+  comment: string | null;
+  providerResponse: string | null;
+  respondedBy: AdminReviewResponder | null;
+  respondedAt: string | null;
+  isVisible: boolean;
+  createdAt: string;
+  updatedAt: string;
+  booking: AdminReviewBookingRef;
+}>;
+
+export type AdminComplaint = Readonly<{
+  id: string;
+  bookingId: string;
+  createdBy: string;
+  reason: string;
+  status: AdminComplaintStatus;
+  adminNote: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type AdminComplaintQuery = Readonly<{
+  status?: AdminComplaintStatus;
+}>;
+
+export type AdminComplaintActionInput = Readonly<{
+  adminNote?: string | null;
+}>;
+
 export type AdminProviderQuery = Readonly<{
   status?: AdminProviderApprovalStatus;
 }>;
@@ -240,7 +306,16 @@ export type AdminWorkspaceOperation =
   | "activate-pet-type"
   | "deactivate-pet-type"
   | "list-activity-logs"
-  | "get-activity-log";
+  | "get-activity-log"
+  | "list-reviews"
+  | "get-review"
+  | "hide-review"
+  | "restore-review"
+  | "list-complaints"
+  | "get-complaint"
+  | "review-complaint"
+  | "resolve-complaint"
+  | "reject-complaint";
 
 export type AdminApiOutcome =
   | "definite-failure"
@@ -287,6 +362,13 @@ export const ADMIN_API_ERROR_CODES = [
   "PET_TYPE_NOT_INACTIVE",
   "PET_TYPE_NOT_ACTIVE",
   "ACTIVITY_LOG_NOT_FOUND",
+  "REVIEW_NOT_FOUND",
+  "REVIEW_ALREADY_HIDDEN",
+  "REVIEW_ALREADY_VISIBLE",
+  "BOOKING_NOT_FOUND",
+  "COMPLAINT_NOT_FOUND",
+  "COMPLAINT_NOT_OPEN",
+  "COMPLAINT_NOT_IN_REVIEW",
   "RESOURCE_NOT_FOUND",
   "CONFLICT",
   "RATE_LIMITED",
@@ -352,6 +434,8 @@ const PROVIDER_APPROVAL_SET = new Set<string>(ADMIN_PROVIDER_APPROVAL_STATUSES);
 const USER_ROLE_SET = new Set<string>(ADMIN_USER_ROLES);
 const USER_STATUS_SET = new Set<string>(ADMIN_USER_STATUSES);
 const MASTER_DATA_STATUS_SET = new Set<string>(ADMIN_MASTER_DATA_STATUSES);
+const COMPLAINT_STATUS_SET = new Set<string>(ADMIN_COMPLAINT_STATUSES);
+const BOOKING_STATUS_SET = new Set<string>(ADMIN_BOOKING_STATUSES);
 const ACTIVITY_ACTION_SET = new Set<string>(ADMIN_ACTIVITY_ACTIONS);
 const ACTIVITY_TARGET_TYPE_SET = new Set<string>(ADMIN_ACTIVITY_TARGET_TYPES);
 const KNOWN_ERROR_CODES = new Set<string>(ADMIN_API_ERROR_CODES);
@@ -371,6 +455,11 @@ const MUTATION_OPERATIONS = new Set<AdminWorkspaceOperation>([
   "update-pet-type",
   "activate-pet-type",
   "deactivate-pet-type",
+  "hide-review",
+  "restore-review",
+  "review-complaint",
+  "resolve-complaint",
+  "reject-complaint",
 ]);
 
 const ACTIVITY_METADATA_KEYS: Readonly<
@@ -444,6 +533,13 @@ const PUBLIC_PET_TYPE_CACHE_PREFIXES: readonly QueryKey[] = [
 const PUBLIC_PROVIDER_CACHE_PREFIXES: readonly QueryKey[] = [
   ["v1", "public-catalog", "live", "providers"],
   ["v1", "public-catalog", "live", "provider"],
+  ["v1", "public-catalog", "live", "services"],
+  ["v1", "search"],
+];
+export const PUBLIC_REVIEW_CACHE_PREFIXES: readonly QueryKey[] = [
+  ["v1", "public-catalog", "live", "provider-reviews"],
+  ["v1", "public-catalog", "live", "provider"],
+  ["v1", "public-catalog", "live", "providers"],
   ["v1", "public-catalog", "live", "services"],
   ["v1", "search"],
 ];
@@ -1040,6 +1136,126 @@ export function decodeAdminActivityLogList(
   };
 }
 
+export function decodeAdminReview(
+  value: unknown,
+  expectedId?: string,
+): AdminReview {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) throw invalidResponse();
+  if (typeof o.isVisible !== "boolean") throw invalidResponse();
+  const providerResponse = asNullableString(o.providerResponse);
+  const respondedAt =
+    o.respondedAt === null ? null : asIsoTimestamp(o.respondedAt);
+  if ((providerResponse === null) !== (respondedAt === null)) {
+    throw invalidResponse();
+  }
+  let respondedBy: AdminReviewResponder | null = null;
+  if (o.respondedBy !== null) {
+    if (providerResponse === null) throw invalidResponse();
+    const rb = asObject(o.respondedBy);
+    respondedBy = {
+      id: asId(rb.id),
+      fullName: asString(rb.fullName),
+    };
+  }
+  const booking = asObject(o.booking);
+  const bookingStatusStr = asString(booking.status);
+  if (!BOOKING_STATUS_SET.has(bookingStatusStr)) throw invalidResponse();
+  return {
+    id,
+    bookingId: asId(o.bookingId),
+    rating: asNonNegativeInt(o.rating, 1, 5),
+    comment: asNullableString(o.comment),
+    providerResponse,
+    respondedBy,
+    respondedAt,
+    isVisible: o.isVisible,
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+    booking: {
+      id: asId(booking.id),
+      customerId: asId(booking.customerId),
+      providerId: asId(booking.providerId),
+      serviceId: asId(booking.serviceId),
+      status: bookingStatusStr as AdminBookingStatus,
+    },
+  };
+}
+
+export function decodeAdminReviews(value: unknown): AdminReview[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeAdminReview(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
+export function decodeAdminComplaint(
+  value: unknown,
+  expectedId?: string,
+): AdminComplaint {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) throw invalidResponse();
+  const statusStr = asString(o.status);
+  if (!COMPLAINT_STATUS_SET.has(statusStr)) throw invalidResponse();
+  return {
+    id,
+    bookingId: asId(o.bookingId),
+    createdBy: asId(o.createdBy),
+    reason: asString(o.reason),
+    status: statusStr as AdminComplaintStatus,
+    adminNote: asNullableString(o.adminNote),
+    resolvedBy: o.resolvedBy === null ? null : asId(o.resolvedBy),
+    resolvedAt: o.resolvedAt === null ? null : asIsoTimestamp(o.resolvedAt),
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeAdminComplaints(value: unknown): AdminComplaint[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeAdminComplaint(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
+export function validateAdminComplaintActionInput(
+  input: Readonly<{ adminNote?: unknown }> = {},
+): MasterDataValidationResult {
+  if (!Object.hasOwn(input, "adminNote") || input.adminNote === undefined) {
+    return { ok: true, payload: {} };
+  }
+  if (input.adminNote === null) {
+    return { ok: true, payload: { adminNote: null } };
+  }
+  if (
+    typeof input.adminNote !== "string" ||
+    input.adminNote.includes("\u0000")
+  ) {
+    return { ok: false, code: "INVALID_INPUT" };
+  }
+  return {
+    ok: true,
+    payload: { adminNote: normalizeAdminOptionalText(input.adminNote) },
+  };
+}
+
+export function reconcileAdminReviewVisibility(
+  serverIsVisible: boolean | null,
+  expectedFromVisible: boolean,
+  expectedTargetVisible: boolean,
+): AdminStatusMutationReconcileOutcome {
+  if (serverIsVisible === null) return "not-found";
+  if (serverIsVisible === expectedTargetVisible) return "target-observed";
+  if (serverIsVisible === expectedFromVisible) return "source-observed";
+  return "other-observed";
+}
+
 export type MasterDataCreateReconcileResult<T> =
   | Readonly<{
       outcome: "candidate-observed";
@@ -1221,6 +1437,15 @@ function defaultNotFoundCode(
       return "PET_TYPE_NOT_FOUND";
     case "get-activity-log":
       return "ACTIVITY_LOG_NOT_FOUND";
+    case "get-review":
+    case "hide-review":
+    case "restore-review":
+      return "REVIEW_NOT_FOUND";
+    case "get-complaint":
+    case "review-complaint":
+    case "resolve-complaint":
+    case "reject-complaint":
+      return "COMPLAINT_NOT_FOUND";
     default:
       return "RESOURCE_NOT_FOUND";
   }
@@ -1298,6 +1523,9 @@ function errorInfoFromCode(
     case "SERVICE_CATEGORY_NOT_FOUND":
     case "PET_TYPE_NOT_FOUND":
     case "ACTIVITY_LOG_NOT_FOUND":
+    case "REVIEW_NOT_FOUND":
+    case "BOOKING_NOT_FOUND":
+    case "COMPLAINT_NOT_FOUND":
     case "RESOURCE_NOT_FOUND":
       return {
         code,
@@ -1320,6 +1548,10 @@ function errorInfoFromCode(
     case "PET_TYPE_NAME_DUPLICATE":
     case "PET_TYPE_NOT_INACTIVE":
     case "PET_TYPE_NOT_ACTIVE":
+    case "REVIEW_ALREADY_HIDDEN":
+    case "REVIEW_ALREADY_VISIBLE":
+    case "COMPLAINT_NOT_OPEN":
+    case "COMPLAINT_NOT_IN_REVIEW":
     case "CONFLICT":
       return {
         code,
@@ -1470,6 +1702,13 @@ const ADMIN_ERROR_MESSAGES: Readonly<Record<AdminApiErrorCode, string>> = {
   PET_TYPE_NOT_INACTIVE: vi.admin.workspace.errors.PET_TYPE_NOT_INACTIVE,
   PET_TYPE_NOT_ACTIVE: vi.admin.workspace.errors.PET_TYPE_NOT_ACTIVE,
   ACTIVITY_LOG_NOT_FOUND: vi.admin.workspace.errors.ACTIVITY_LOG_NOT_FOUND,
+  REVIEW_NOT_FOUND: vi.admin.workspace.errors.REVIEW_NOT_FOUND,
+  REVIEW_ALREADY_HIDDEN: vi.admin.workspace.errors.REVIEW_ALREADY_HIDDEN,
+  REVIEW_ALREADY_VISIBLE: vi.admin.workspace.errors.REVIEW_ALREADY_VISIBLE,
+  BOOKING_NOT_FOUND: vi.admin.workspace.errors.BOOKING_NOT_FOUND,
+  COMPLAINT_NOT_FOUND: vi.admin.workspace.errors.COMPLAINT_NOT_FOUND,
+  COMPLAINT_NOT_OPEN: vi.admin.workspace.errors.COMPLAINT_NOT_OPEN,
+  COMPLAINT_NOT_IN_REVIEW: vi.admin.workspace.errors.COMPLAINT_NOT_IN_REVIEW,
   RESOURCE_NOT_FOUND: vi.admin.workspace.errors.RESOURCE_NOT_FOUND,
   CONFLICT: vi.admin.workspace.errors.CONFLICT,
   RATE_LIMITED: vi.admin.workspace.errors.RATE_LIMITED,
@@ -2113,6 +2352,189 @@ export function createAdminWorkspaceApi(config: AdminWorkspaceApiConfig = {}) {
     );
   }
 
+  function listAdminReviews(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminReview[]> {
+    return runQuery(
+      "list-reviews",
+      queryKeys.admin.reviews(),
+      "/admin/reviews",
+      decodeAdminReviews,
+      options.signal,
+    );
+  }
+
+  async function getAdminReview(
+    reviewId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminReview> {
+    throwIfCancelled(options.signal);
+    if (!validId(reviewId)) {
+      throw invalidInputError("get-review");
+    }
+    return runQuery(
+      "get-review",
+      queryKeys.admin.reviewDetail(reviewId),
+      `/admin/reviews/${reviewId}`,
+      (raw) => decodeAdminReview(raw, reviewId),
+      options.signal,
+    );
+  }
+
+  function hideAdminReview(
+    reviewId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminReview> {
+    throwIfCancelled(options.signal);
+    if (!validId(reviewId)) {
+      return Promise.reject(invalidInputError("hide-review"));
+    }
+    return runMutation(
+      "hide-review",
+      `/admin/reviews/${reviewId}/hide`,
+      "PATCH",
+      {},
+      (raw) => decodeAdminReview(raw, reviewId),
+      [
+        queryKeys.admin.reviews(),
+        queryKeys.admin.providers(),
+        queryKeys.admin.statistics(),
+        queryKeys.admin.activityLogs(),
+      ],
+      PUBLIC_REVIEW_CACHE_PREFIXES,
+      options.signal,
+    );
+  }
+
+  function restoreAdminReview(
+    reviewId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminReview> {
+    throwIfCancelled(options.signal);
+    if (!validId(reviewId)) {
+      return Promise.reject(invalidInputError("restore-review"));
+    }
+    return runMutation(
+      "restore-review",
+      `/admin/reviews/${reviewId}/restore`,
+      "PATCH",
+      {},
+      (raw) => decodeAdminReview(raw, reviewId),
+      [
+        queryKeys.admin.reviews(),
+        queryKeys.admin.providers(),
+        queryKeys.admin.statistics(),
+        queryKeys.admin.activityLogs(),
+      ],
+      PUBLIC_REVIEW_CACHE_PREFIXES,
+      options.signal,
+    );
+  }
+
+  async function listAdminComplaints(
+    query: AdminComplaintQuery = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminComplaint[]> {
+    throwIfCancelled(options.signal);
+    if (query.status !== undefined && !COMPLAINT_STATUS_SET.has(query.status)) {
+      throw invalidInputError("list-complaints", "INVALID_QUERY");
+    }
+    const suffix = query.status ? `?status=${query.status}` : "";
+    return runQuery(
+      "list-complaints",
+      queryKeys.admin.complaints(query.status),
+      `/admin/complaints${suffix}`,
+      decodeAdminComplaints,
+      options.signal,
+    );
+  }
+
+  async function getAdminComplaint(
+    complaintId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminComplaint> {
+    throwIfCancelled(options.signal);
+    if (!validId(complaintId)) {
+      throw invalidInputError("get-complaint");
+    }
+    return runQuery(
+      "get-complaint",
+      queryKeys.admin.complaintDetail(complaintId),
+      `/admin/complaints/${complaintId}`,
+      (raw) => decodeAdminComplaint(raw, complaintId),
+      options.signal,
+    );
+  }
+
+  function transitionAdminComplaint(
+    operation: "review-complaint" | "resolve-complaint" | "reject-complaint",
+    action: "review" | "resolve" | "reject",
+    complaintId: string,
+    input: AdminComplaintActionInput = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminComplaint> {
+    throwIfCancelled(options.signal);
+    if (!validId(complaintId)) {
+      return Promise.reject(invalidInputError(operation));
+    }
+    const validated = validateAdminComplaintActionInput(input);
+    if (!validated.ok) {
+      return Promise.reject(invalidInputError(operation, validated.code));
+    }
+    return runMutation(
+      operation,
+      `/admin/complaints/${complaintId}/${action}`,
+      "PATCH",
+      validated.payload,
+      (raw) => decodeAdminComplaint(raw, complaintId),
+      [queryKeys.admin.complaints(), queryKeys.admin.activityLogs()],
+      [],
+      options.signal,
+    );
+  }
+
+  function markAdminComplaintInReview(
+    complaintId: string,
+    input: AdminComplaintActionInput = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminComplaint> {
+    return transitionAdminComplaint(
+      "review-complaint",
+      "review",
+      complaintId,
+      input,
+      options,
+    );
+  }
+
+  function resolveAdminComplaint(
+    complaintId: string,
+    input: AdminComplaintActionInput = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminComplaint> {
+    return transitionAdminComplaint(
+      "resolve-complaint",
+      "resolve",
+      complaintId,
+      input,
+      options,
+    );
+  }
+
+  function rejectAdminComplaint(
+    complaintId: string,
+    input: AdminComplaintActionInput = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<AdminComplaint> {
+    return transitionAdminComplaint(
+      "reject-complaint",
+      "reject",
+      complaintId,
+      input,
+      options,
+    );
+  }
+
   return {
     getAdminStatistics,
     listAdminProviders,
@@ -2139,6 +2561,15 @@ export function createAdminWorkspaceApi(config: AdminWorkspaceApiConfig = {}) {
     deactivateAdminPetType,
     listAdminActivityLogs,
     getAdminActivityLog,
+    listAdminReviews,
+    getAdminReview,
+    hideAdminReview,
+    restoreAdminReview,
+    listAdminComplaints,
+    getAdminComplaint,
+    markAdminComplaintInReview,
+    resolveAdminComplaint,
+    rejectAdminComplaint,
   };
 }
 
@@ -2171,3 +2602,12 @@ export const activateAdminPetType = defaultApi.activateAdminPetType;
 export const deactivateAdminPetType = defaultApi.deactivateAdminPetType;
 export const listAdminActivityLogs = defaultApi.listAdminActivityLogs;
 export const getAdminActivityLog = defaultApi.getAdminActivityLog;
+export const listAdminReviews = defaultApi.listAdminReviews;
+export const getAdminReview = defaultApi.getAdminReview;
+export const hideAdminReview = defaultApi.hideAdminReview;
+export const restoreAdminReview = defaultApi.restoreAdminReview;
+export const listAdminComplaints = defaultApi.listAdminComplaints;
+export const getAdminComplaint = defaultApi.getAdminComplaint;
+export const markAdminComplaintInReview = defaultApi.markAdminComplaintInReview;
+export const resolveAdminComplaint = defaultApi.resolveAdminComplaint;
+export const rejectAdminComplaint = defaultApi.rejectAdminComplaint;

@@ -155,8 +155,6 @@ export function notificationIconKind(type: string): NotificationKind {
 /**
  * Role-aware live deep-link resolver covering all 14 notification types and 4 target types.
  * Never appends `?catalog=demo`. Targets are navigation hints only and never grant access.
- * Decision A3: Provider REVIEW targets temporarily point safely to `/dashboard/profile`
- * until `/dashboard/reviews` is added in Cluster 7B.
  */
 export function liveNotificationDestination(
   item: Pick<InboxNotification, "type" | "target" | "payload"> | null | undefined,
@@ -197,7 +195,10 @@ export function liveNotificationDestination(
     if (target.type === "BOOKING") {
       return { kind: "available", href: "/dashboard/bookings" };
     }
-    if (target.type === "PROVIDER" || target.type === "REVIEW") {
+    if (target.type === "REVIEW") {
+      return { kind: "available", href: "/dashboard/reviews" };
+    }
+    if (target.type === "PROVIDER") {
       return { kind: "available", href: "/dashboard/profile" };
     }
     return { kind: "unsupported" };
@@ -213,6 +214,12 @@ export function liveNotificationDestination(
   if (role === "ADMIN") {
     if (target.type === "PROVIDER") {
       return { kind: "available", href: "/admin/providers" };
+    }
+    if (target.type === "REVIEW") {
+      return { kind: "available", href: "/admin/reviews" };
+    }
+    if (target.type === "COMPLAINT") {
+      return { kind: "available", href: "/admin/complaints" };
     }
     return { kind: "unsupported" };
   }

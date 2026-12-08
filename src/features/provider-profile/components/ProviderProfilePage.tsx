@@ -713,6 +713,8 @@ export default function ProviderProfilePage() {
                 identity={sessionBoundary.identity}
                 enabled={status === "ready"}
                 hidePrivateData={sessionBoundary.hidePrivateData}
+                ratingAvg={profile.ratingAvg}
+                ratingCount={profile.ratingCount}
               />
             </>
           )}

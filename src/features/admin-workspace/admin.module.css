@@ -60,3 +60,7 @@
 .feedbackInline { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--text-secondary); }
 .linkButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--admin-border); border-radius: 5px; background: white; color: var(--accent-hover); min-height: 34px; padding: 8px 16px; font-size: 12px; font-weight: 600; text-decoration: none; }
 .linkButton:hover { background: var(--surface-primary); }
+.noteField { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-primary); min-width: 0; }
+.noteField textarea { width: 100%; min-width: 0; min-height: 84px; padding: 8px 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: white; color: var(--text-primary); font: inherit; font-weight: 400; resize: vertical; }
+.noteField textarea:disabled { background: #f5f6f8; color: var(--text-muted); cursor: not-allowed; }
+.multilineValue { white-space: pre-wrap; overflow-wrap: anywhere; }

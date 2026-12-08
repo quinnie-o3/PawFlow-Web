@@ -15,6 +15,7 @@ import {
 } from "@/features/provider-workspace/liveApi";
 import { getProviderErrorMessage } from "@/features/provider-workspace/lifecycle";
 import {
+  formatProfileRating,
   summarizeLiveServices,
   summarizeLiveWorkingHours,
 } from "../profileLogic";
@@ -50,10 +51,14 @@ export default function ProfileModulesOverview({
   identity,
   enabled,
   hidePrivateData,
+  ratingAvg,
+  ratingCount,
 }: {
   identity: string | null;
   enabled: boolean;
   hidePrivateData: boolean;
+  ratingAvg?: string;
+  ratingCount?: number;
 }) {
   const [servicesNonce, setServicesNonce] = useState(0);
   const [hoursNonce, setHoursNonce] = useState(0);
@@ -367,6 +372,29 @@ export default function ProfileModulesOverview({
               </>
             )
           )}
+        </section>
+
+        <section
+          className={`${styles.card} ${styles.moduleCard}`}
+          aria-labelledby="profile-reviews-title"
+        >
+          <div className={styles.sectionHeading}>
+            <h2 id="profile-reviews-title">{modulesLocale.reviewsTitle}</h2>
+            <Link
+              className={styles.outlineButton}
+              href="/dashboard/reviews"
+              prefetch={false}
+            >
+              {modulesLocale.reviewsLink}
+              <ArrowUpRight aria-hidden="true" size={14} />
+            </Link>
+          </div>
+          {ratingAvg !== undefined && ratingCount !== undefined && (
+            <div className={styles.moduleStats}>
+              <strong>{formatProfileRating(ratingAvg, ratingCount)}</strong>
+            </div>
+          )}
+          <p className={styles.help}>{modulesLocale.reviewsDescription}</p>
         </section>
       </div>
       <p className={styles.help}>{modulesLocale.liveHint}</p>

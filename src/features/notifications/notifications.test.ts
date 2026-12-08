@@ -244,7 +244,7 @@ test("liveNotificationDestination resolves all 14 types & 4 targets cleanly with
     { kind: "none" },
   );
 
-  // PROVIDER_OWNER routes (Decision A3: REVIEW safely routes to /dashboard/profile)
+  // PROVIDER_OWNER routes (Cluster 7B: REVIEW deep-links directly to /dashboard/reviews)
   assert.deepEqual(
     liveNotificationDestination(
       { type: "BOOKING_CREATED", target: { type: "BOOKING", id: "99" } },
@@ -257,7 +257,7 @@ test("liveNotificationDestination resolves all 14 types & 4 targets cleanly with
       { type: "REVIEW_RECEIVED", target: { type: "REVIEW", id: "8" } },
       "PROVIDER_OWNER",
     ),
-    { kind: "available", href: "/dashboard/profile" },
+    { kind: "available", href: "/dashboard/reviews" },
   );
   for (const providerType of ["PROVIDER_APPROVED", "PROVIDER_REJECTED", "PROVIDER_SUSPENDED"] as const) {
     assert.deepEqual(
@@ -288,6 +288,20 @@ test("liveNotificationDestination resolves all 14 types & 4 targets cleanly with
       "ADMIN",
     ),
     { kind: "available", href: "/admin/providers" },
+  );
+  assert.deepEqual(
+    liveNotificationDestination(
+      { type: "REVIEW_RECEIVED", target: { type: "REVIEW", id: "8" } },
+      "ADMIN",
+    ),
+    { kind: "available", href: "/admin/reviews" },
+  );
+  assert.deepEqual(
+    liveNotificationDestination(
+      { type: "COMPLAINT_CREATED", target: { type: "COMPLAINT", id: "12" } },
+      "ADMIN",
+    ),
+    { kind: "available", href: "/admin/complaints" },
   );
 
   // BIGINT max helper handles numeric order ("30" > "9")

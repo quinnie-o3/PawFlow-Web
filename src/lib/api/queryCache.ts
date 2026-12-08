@@ -16,6 +16,15 @@ export const queryKeys = {
     mine: () => ["v1", "bookings", "mine", "list"] as const,
     detail: (id: string) => ["v1", "bookings", "mine", "detail", id] as const,
   },
+  reviews: {
+    all: () => ["v1", "reviews"] as const,
+    mine: () => ["v1", "reviews", "mine"] as const,
+  },
+  complaints: {
+    all: () => ["v1", "complaints"] as const,
+    mine: () => ["v1", "complaints", "mine"] as const,
+    detail: (id: string) => ["v1", "complaints", "mine", "detail", id] as const,
+  },
   provider: {
     all: () => ["v1", "provider"] as const,
     profile: () => ["v1", "provider", "profile"] as const,
@@ -25,6 +34,9 @@ export const queryKeys = {
     bookings: () => ["v1", "provider", "bookings"] as const,
     bookingDetail: (id: string) =>
       ["v1", "provider", "bookings", "detail", id] as const,
+    reviewsAll: () => ["v1", "provider", "reviews"] as const,
+    reviews: (canonicalQuery: string) =>
+      ["v1", "provider", "reviews", "list", canonicalQuery] as const,
     dashboardAll: () => ["v1", "provider", "dashboard"] as const,
     dashboard: (from: string, to: string) =>
       ["v1", "provider", "dashboard", from, to] as const,
@@ -68,11 +80,20 @@ export const queryKeys = {
         : (["v1", "admin", "activity-logs"] as const),
     activityLogDetail: (id: string) =>
       ["v1", "admin", "activity-logs", "detail", id] as const,
+    reviews: () => ["v1", "admin", "reviews"] as const,
+    reviewDetail: (id: string) =>
+      ["v1", "admin", "reviews", "detail", id] as const,
+    complaints: (status?: string | null) =>
+      status
+        ? (["v1", "admin", "complaints", "list", status] as const)
+        : (["v1", "admin", "complaints"] as const),
+    complaintDetail: (id: string) =>
+      ["v1", "admin", "complaints", "detail", id] as const,
   },
   // Pass canonical wire query strings, never draft input or credentials.
   search: (resource: "providers" | "services" | "availability", canonicalQuery: string) => ["v1", "search", resource, canonicalQuery] as const,
 };
-export const queryFreshness = { identity: 0, notifications: 0, availability: 0, bookings: 0, provider: 0, staff: 0, admin: 0, publicSearch: 30_000 } as const;
+export const queryFreshness = { identity: 0, notifications: 0, availability: 0, bookings: 0, reviews: 0, complaints: 0, provider: 0, staff: 0, admin: 0, publicSearch: 30_000 } as const;
 
 /** Per app/session instance, never a server singleton. No automatic fetch or persistence. */
 export class QueryCache {

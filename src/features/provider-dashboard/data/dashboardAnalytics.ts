@@ -224,6 +224,8 @@ export function buildDashboardMetricCards(
       icon: "chart",
       value: ratingValue,
       description: ratingDescription,
+      href: "/dashboard/reviews",
+      actionLabel: m.viewReviewsLink,
     },
   ];
 }
@@ -424,6 +426,8 @@ export function localizeDssAlert(
         }),
         threshold: copy.threshold,
         recommendation: copy.recommendation,
+        href: "/dashboard/reviews",
+        actionLabel: copy.actionLabel,
       };
     }
   }

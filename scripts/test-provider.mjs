@@ -16,6 +16,7 @@ const tests = [
   "features/provider-customers/customerLogic.test.ts",
   "features/provider-dashboard/data/dashboardAnalytics.test.ts",
   "features/provider-notifications/notificationLogic.test.ts",
+  "features/provider-reviews/reviewLogic.test.ts",
   "features/provider-services/serviceLogic.test.ts",
   "lib/locale.test.ts",
 ];

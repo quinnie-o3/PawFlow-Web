@@ -374,6 +374,95 @@ export type ProviderDashboardQuery = Readonly<{
   to: string;
 }>;
 
+export const PROVIDER_REVIEW_VISIBILITY_FILTERS = [
+  "all",
+  "visible",
+  "hidden",
+] as const;
+export type ProviderReviewVisibilityFilter =
+  (typeof PROVIDER_REVIEW_VISIBILITY_FILTERS)[number];
+
+export const PROVIDER_REVIEW_RESPONDED_FILTERS = [
+  "all",
+  "responded",
+  "unresponded",
+] as const;
+export type ProviderReviewRespondedFilter =
+  (typeof PROVIDER_REVIEW_RESPONDED_FILTERS)[number];
+
+export const PROVIDER_REVIEW_SORTS = [
+  "newest",
+  "oldest",
+  "rating_desc",
+  "rating_asc",
+] as const;
+export type ProviderReviewSort = (typeof PROVIDER_REVIEW_SORTS)[number];
+
+export const PROVIDER_REVIEW_RESPONSE_MAX_LENGTH = 1000;
+
+export type ProviderReviewListQuery = Readonly<{
+  page?: number;
+  limit?: number;
+  maxId?: string;
+  rating?: number;
+  visibility?: ProviderReviewVisibilityFilter;
+  responded?: ProviderReviewRespondedFilter;
+  sort?: ProviderReviewSort;
+}>;
+
+export type ProviderReviewResponder = Readonly<{
+  id: string;
+  fullName: string;
+}>;
+
+export type ProviderReviewResponse = Readonly<{
+  text: string;
+  respondedAt: string;
+  respondedBy: ProviderReviewResponder | null;
+}>;
+
+export type ProviderReview = Readonly<{
+  id: string;
+  rating: number;
+  comment: string | null;
+  isVisible: boolean;
+  createdAt: string;
+  booking: Readonly<{
+    id: string;
+    service: Readonly<{ id: string; name: string }>;
+    slot: Readonly<{ slotDate: string; startTime: string }>;
+  }>;
+  customer: Readonly<{ fullName: string }>;
+  response: ProviderReviewResponse | null;
+}>;
+
+export type ProviderReviewListMeta = Readonly<{
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}>;
+
+export type ProviderReviewListEcho = Readonly<{
+  rating: number | null;
+  visibility: ProviderReviewVisibilityFilter;
+  responded: ProviderReviewRespondedFilter;
+  sort: ProviderReviewSort;
+  maxId: string | null;
+}>;
+
+export type ProviderReviewListPage = Readonly<{
+  items: readonly ProviderReview[];
+  meta: ProviderReviewListMeta;
+  query: ProviderReviewListEcho;
+}>;
+
+export type CreateProviderReviewResponseInput = Readonly<{
+  text: string;
+}>;
+
 export type ProviderWorkspaceOperation =
   | "get-profile"
   | "update-profile"
@@ -398,7 +487,9 @@ export type ProviderWorkspaceOperation =
   | "reject-booking"
   | "complete-booking"
   | "no-show-booking"
-  | "get-dashboard";
+  | "get-dashboard"
+  | "list-reviews"
+  | "respond-review";
 
 export type ProviderApiOutcome =
   | "definite-failure"
@@ -433,6 +524,7 @@ export type ProviderApiErrorCode =
   | "PROVIDER_REJECTED_FORBIDDEN"
   | "PROVIDER_SUSPENDED_FORBIDDEN"
   | "PROVIDER_CONFIRM_FORBIDDEN"
+  | "PROVIDER_REVIEW_RESPOND_FORBIDDEN"
   | "STAFF_ASSOCIATION_REQUIRED"
   | "FORBIDDEN_ROLE"
   | "WORKING_HOUR_NOT_FOUND"
@@ -456,6 +548,9 @@ export type ProviderApiErrorCode =
   | "BOOKING_NOT_CONFIRMED"
   | "NO_RESERVED_CAPACITY"
   | "NO_SHOW_TIME"
+  | "REVIEW_NOT_FOUND"
+  | "REVIEW_HIDDEN"
+  | "REVIEW_ALREADY_RESPONDED"
   | "RESOURCE_NOT_FOUND"
   | "CONFLICT"
   | "RATE_LIMITED"
@@ -516,6 +611,11 @@ const SERVICE_STATUS_SET = new Set<string>(PROVIDER_SERVICE_STATUSES);
 const SLOT_STATUS_SET = new Set<string>(PROVIDER_SLOT_STATUSES);
 const BOOKING_STATUS_SET = new Set<string>(PROVIDER_BOOKING_STATUSES);
 const ALERT_SEVERITY_SET = new Set<string>(DSS_ALERT_SEVERITIES);
+const REVIEW_VISIBILITY_SET = new Set<string>(
+  PROVIDER_REVIEW_VISIBILITY_FILTERS,
+);
+const REVIEW_RESPONDED_SET = new Set<string>(PROVIDER_REVIEW_RESPONDED_FILTERS);
+const REVIEW_SORT_SET = new Set<string>(PROVIDER_REVIEW_SORTS);
 
 const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -550,6 +650,7 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
   "PROVIDER_REJECTED_FORBIDDEN",
   "PROVIDER_SUSPENDED_FORBIDDEN",
   "PROVIDER_CONFIRM_FORBIDDEN",
+  "PROVIDER_REVIEW_RESPOND_FORBIDDEN",
   "STAFF_ASSOCIATION_REQUIRED",
   "FORBIDDEN_ROLE",
   "WORKING_HOUR_NOT_FOUND",
@@ -573,6 +674,9 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
   "BOOKING_NOT_CONFIRMED",
   "NO_RESERVED_CAPACITY",
   "NO_SHOW_TIME",
+  "REVIEW_NOT_FOUND",
+  "REVIEW_HIDDEN",
+  "REVIEW_ALREADY_RESPONDED",
   "RESOURCE_NOT_FOUND",
   "CONFLICT",
   "RATE_LIMITED",
@@ -599,6 +703,7 @@ const MUTATION_OPERATIONS = new Set<ProviderWorkspaceOperation>([
   "reject-booking",
   "complete-booking",
   "no-show-booking",
+  "respond-review",
 ]);
 
 function invalidResponse(status: number | null = null): ApiError {
@@ -1324,6 +1429,199 @@ export function decodeProviderDashboard(
   };
 }
 
+export function normalizeProviderReviewResponseText(raw: string): string {
+  return raw.replace(/\r\n?/g, "\n").trim();
+}
+
+export function countUnicodeCodePoints(value: string): number {
+  return Array.from(value).length;
+}
+
+export function buildProviderReviewsQueryString(
+  query: ProviderReviewListQuery = {},
+):
+  | Readonly<{ ok: true; wire: string }>
+  | Readonly<{ ok: false; code: "INVALID_QUERY" }> {
+  const params = new URLSearchParams();
+
+  if (query.page !== undefined) {
+    if (
+      typeof query.page !== "number" ||
+      !Number.isSafeInteger(query.page) ||
+      query.page < 1 ||
+      query.page > 1000
+    ) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("page", String(query.page));
+  }
+
+  if (query.limit !== undefined) {
+    if (
+      typeof query.limit !== "number" ||
+      !Number.isSafeInteger(query.limit) ||
+      query.limit < 1 ||
+      query.limit > 50
+    ) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("limit", String(query.limit));
+  }
+
+  if (query.maxId !== undefined) {
+    if (!validId(query.maxId)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("maxId", query.maxId);
+  }
+
+  if (query.rating !== undefined) {
+    if (
+      typeof query.rating !== "number" ||
+      !Number.isSafeInteger(query.rating) ||
+      query.rating < 1 ||
+      query.rating > 5
+    ) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("rating", String(query.rating));
+  }
+
+  if (query.visibility !== undefined) {
+    if (!REVIEW_VISIBILITY_SET.has(query.visibility)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("visibility", query.visibility);
+  }
+
+  if (query.responded !== undefined) {
+    if (!REVIEW_RESPONDED_SET.has(query.responded)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("responded", query.responded);
+  }
+
+  if (query.sort !== undefined) {
+    if (!REVIEW_SORT_SET.has(query.sort)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("sort", query.sort);
+  }
+
+  return { ok: true, wire: params.toString() };
+}
+
+export function decodeProviderReview(
+  value: unknown,
+  expectedId?: string,
+): ProviderReview {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) throw invalidResponse();
+  const booking = asObject(o.booking);
+  const service = asObject(booking.service);
+  const slot = asObject(booking.slot);
+  const customer = asObject(o.customer);
+
+  let response: ProviderReviewResponse | null = null;
+  if (o.response !== null) {
+    const r = asObject(o.response);
+    const text = asString(r.text);
+    if (!text.trim()) throw invalidResponse();
+    let respondedBy: ProviderReviewResponder | null = null;
+    if (r.respondedBy !== null) {
+      const rb = asObject(r.respondedBy);
+      respondedBy = {
+        id: asId(rb.id),
+        fullName: asString(rb.fullName),
+      };
+    }
+    response = {
+      text,
+      respondedAt: asIsoTimestamp(r.respondedAt),
+      respondedBy,
+    };
+  }
+
+  return {
+    id,
+    rating: asInt(o.rating, 1, 5),
+    comment: asNullableString(o.comment),
+    isVisible: asBoolean(o.isVisible),
+    createdAt: asIsoTimestamp(o.createdAt),
+    booking: {
+      id: asId(booking.id),
+      service: {
+        id: asId(service.id),
+        name: asString(service.name),
+      },
+      slot: {
+        slotDate: asCalendarDate(slot.slotDate),
+        startTime: asTimeOfDayFlexible(slot.startTime),
+      },
+    },
+    customer: {
+      fullName: asString(customer.fullName),
+    },
+    response,
+  };
+}
+
+export function decodeProviderReviewPage(
+  value: unknown,
+): ProviderReviewListPage {
+  const o = asObject(value);
+  if (!Array.isArray(o.items)) throw invalidResponse();
+  const items = o.items.map((item) => decodeProviderReview(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  const m = asObject(o.meta);
+  const page = asInt(m.page, 1, 1000);
+  const limit = asInt(m.limit, 1, 50);
+  const totalItems = asInt(m.totalItems, 0);
+  const totalPages = asInt(m.totalPages, 0);
+  const hasNextPage = asBoolean(m.hasNextPage);
+  const hasPreviousPage = asBoolean(m.hasPreviousPage);
+  if (
+    totalPages !== Math.ceil(totalItems / limit) ||
+    hasNextPage !== (page < totalPages) ||
+    hasPreviousPage !== (page > 1) ||
+    items.length > limit
+  ) {
+    throw invalidResponse();
+  }
+
+  const q = asObject(o.query);
+  const rating = q.rating === null ? null : asInt(q.rating, 1, 5);
+  const visibilityStr = asString(q.visibility);
+  if (!REVIEW_VISIBILITY_SET.has(visibilityStr)) throw invalidResponse();
+  const respondedStr = asString(q.responded);
+  if (!REVIEW_RESPONDED_SET.has(respondedStr)) throw invalidResponse();
+  const sortStr = asString(q.sort);
+  if (!REVIEW_SORT_SET.has(sortStr)) throw invalidResponse();
+  const maxId = q.maxId === null ? null : asId(q.maxId);
+
+  return {
+    items,
+    meta: {
+      page,
+      limit,
+      totalItems,
+      totalPages,
+      hasNextPage,
+      hasPreviousPage,
+    },
+    query: {
+      rating,
+      visibility: visibilityStr as ProviderReviewVisibilityFilter,
+      responded: respondedStr as ProviderReviewRespondedFilter,
+      sort: sortStr as ProviderReviewSort,
+      maxId,
+    },
+  };
+}
+
 function isMutationOperation(operation: ProviderWorkspaceOperation): boolean {
   return MUTATION_OPERATIONS.has(operation);
 }
@@ -1378,6 +1676,7 @@ function errorInfoFromCode(
     case "PROVIDER_REJECTED_FORBIDDEN":
     case "PROVIDER_SUSPENDED_FORBIDDEN":
     case "PROVIDER_CONFIRM_FORBIDDEN":
+    case "PROVIDER_REVIEW_RESPOND_FORBIDDEN":
       return {
         code,
         category: "lifecycle",
@@ -1418,6 +1717,7 @@ function errorInfoFromCode(
     case "CATEGORY_NOT_FOUND":
     case "SLOT_NOT_FOUND":
     case "BOOKING_NOT_FOUND":
+    case "REVIEW_NOT_FOUND":
     case "RESOURCE_NOT_FOUND":
       return {
         code,
@@ -1440,6 +1740,8 @@ function errorInfoFromCode(
     case "BOOKING_NOT_CONFIRMED":
     case "NO_RESERVED_CAPACITY":
     case "NO_SHOW_TIME":
+    case "REVIEW_HIDDEN":
+    case "REVIEW_ALREADY_RESPONDED":
     case "CONFLICT":
       return {
         code,
@@ -1480,7 +1782,10 @@ function defaultNotFoundCode(
     case "get-profile":
     case "update-profile":
     case "get-dashboard":
+    case "list-reviews":
       return "PROVIDER_PROFILE_NOT_FOUND";
+    case "respond-review":
+      return "REVIEW_NOT_FOUND";
     case "update-working-hour":
     case "deactivate-working-hour":
       return "WORKING_HOUR_NOT_FOUND";
@@ -2461,6 +2766,53 @@ export function createProviderWorkspaceApi(
     );
   }
 
+  async function listProviderReviews(
+    query: ProviderReviewListQuery = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderReviewListPage> {
+    throwIfCancelled(options.signal);
+    const built = buildProviderReviewsQueryString(query);
+    if (!built.ok) {
+      throw invalidInputError("list-reviews", built.code);
+    }
+    return runQuery(
+      "list-reviews",
+      queryKeys.provider.reviews(built.wire),
+      `/providers/me/reviews${built.wire ? `?${built.wire}` : ""}`,
+      decodeProviderReviewPage,
+      options.signal,
+    );
+  }
+
+  async function respondToProviderReview(
+    reviewId: string,
+    input: CreateProviderReviewResponseInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderReview> {
+    throwIfCancelled(options.signal);
+    if (
+      !validId(reviewId) ||
+      typeof input.text !== "string" ||
+      input.text.includes("\u0000")
+    ) {
+      throw invalidInputError("respond-review");
+    }
+    const normalized = normalizeProviderReviewResponseText(input.text);
+    const length = countUnicodeCodePoints(normalized);
+    if (length < 1 || length > PROVIDER_REVIEW_RESPONSE_MAX_LENGTH) {
+      throw invalidInputError("respond-review");
+    }
+    return runMutation(
+      "respond-review",
+      `/providers/me/reviews/${reviewId}/response`,
+      "POST",
+      { text: normalized },
+      (raw) => decodeProviderReview(raw, reviewId),
+      [queryKeys.provider.reviewsAll()],
+      options.signal,
+    );
+  }
+
   return {
     getProviderProfile,
     updateProviderProfile,
@@ -2486,6 +2838,8 @@ export function createProviderWorkspaceApi(
     completeProviderBooking,
     noShowProviderBooking,
     getProviderDashboard,
+    listProviderReviews,
+    respondToProviderReview,
   };
 }
 
@@ -2517,3 +2871,5 @@ export const rejectProviderBooking = defaultApi.rejectProviderBooking;
 export const completeProviderBooking = defaultApi.completeProviderBooking;
 export const noShowProviderBooking = defaultApi.noShowProviderBooking;
 export const getProviderDashboard = defaultApi.getProviderDashboard;
+export const listProviderReviews = defaultApi.listProviderReviews;
+export const respondToProviderReview = defaultApi.respondToProviderReview;

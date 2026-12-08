@@ -34,6 +34,7 @@ test("route access policy classifies 100% of protected, public, and bypass route
     ["/dashboard/notifications", "PROVIDER_OWNER", false],
     ["/dashboard/notifications/details/7", "PROVIDER_OWNER", false],
     ["/dashboard/profile", "PROVIDER_OWNER", false],
+    ["/dashboard/reviews", "PROVIDER_OWNER", false],
     ["/dashboard/services", "PROVIDER_OWNER", false],
     ["/staff", "PROVIDER_STAFF", false],
     ["/staff/bookings", "PROVIDER_STAFF", false],
@@ -174,6 +175,7 @@ test("sanitizeNextPath blocks CWE-601 open redirects, traversal, loops, APIs, an
     ["/admin/users?status=ACTIVE&role=CUSTOMER", "/admin/users?status=ACTIVE&role=CUSTOMER"],
     ["/staff/bookings?tab=pending", "/staff/bookings?tab=pending"],
     ["/dashboard/bookings?from=2026-11-01&to=2026-11-30", "/dashboard/bookings?from=2026-11-01&to=2026-11-30"],
+    ["/dashboard/reviews?rating=5", "/dashboard/reviews?rating=5"],
     ["/account/pets", "/account/pets"],
     ["/bookings/42", "/bookings/42"],
     ["/notifications/12", "/notifications/12"],
@@ -196,6 +198,14 @@ test("resolvePostLoginPath enforces role compatibility and restricts discovery ?
   assert.equal(
     resolvePostLoginPath("PROVIDER_OWNER", "/dashboard/services?tab=active"),
     "/dashboard/services?tab=active",
+  );
+  assert.equal(
+    resolvePostLoginPath("PROVIDER_OWNER", "/dashboard/reviews?visibility=visible"),
+    "/dashboard/reviews?visibility=visible",
+  );
+  assert.equal(
+    resolvePostLoginPath("CUSTOMER", "/dashboard/reviews"),
+    "/account",
   );
   assert.equal(
     resolvePostLoginPath("PROVIDER_STAFF", "/staff/bookings?status=PENDING"),
@@ -401,6 +411,26 @@ test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fe
       manualLogout: false,
     }),
     { mode: "forbidden", homeHref: "/staff/bookings" },
+  );
+  assert.deepEqual(
+    evaluateSessionGuard({
+      pathname: "/dashboard/reviews",
+      status: "authenticated",
+      user: { role: "CUSTOMER" },
+      hasPendingLogout: false,
+      manualLogout: false,
+    }),
+    { mode: "forbidden", homeHref: "/account" },
+  );
+  assert.deepEqual(
+    evaluateSessionGuard({
+      pathname: "/dashboard/reviews",
+      status: "authenticated",
+      user: { role: "PROVIDER_OWNER" },
+      hasPendingLogout: false,
+      manualLogout: false,
+    }),
+    { mode: "allow" },
   );
 
   // Authorized role & /security -> allow

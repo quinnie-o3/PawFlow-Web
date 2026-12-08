@@ -25,8 +25,10 @@ import {
   createAdminWorkspaceApi,
   decodeAdminActivityLog,
   decodeAdminActivityLogList,
+  decodeAdminComplaint,
   decodeAdminPetType,
   decodeAdminProvider,
+  decodeAdminReview,
   decodeAdminServiceCategory,
   decodeAdminStatistics,
   decodeAdminUser,
@@ -34,9 +36,12 @@ import {
   getAdminErrorMessageByCode,
   isValidAdminActivityDateTime,
   parseAdminActivityDateTimeMs,
+  PUBLIC_REVIEW_CACHE_PREFIXES,
+  reconcileAdminReviewVisibility,
   reconcileAdminStatusMutation,
   reconcileMasterDataCreate,
   reconcileMasterDataUpdate,
+  validateAdminComplaintActionInput,
   validatePetTypeInput,
   validateServiceCategoryInput,
   type AdminActivityAction,
@@ -776,7 +781,7 @@ describe("BFF Admin core routes, bodyless PATCH, query validation & projections"
     );
   });
 
-  it("blocks query params on statistics/detail/mutations, rejects unknown or repeated params, and keeps admin/reviews & admin/complaints at 404", async () => {
+  it("blocks query params on statistics/detail/mutations, rejects unknown or repeated params, and rejects unknown admin paths with 404", async () => {
     await withMockedBffEnv(
       () => Response.json(SAMPLE_STATISTICS, { status: 200 }),
       async (calls) => {
@@ -822,19 +827,12 @@ describe("BFF Admin core routes, bodyless PATCH, query validation & projections"
         );
         assert.equal(overflowId.status, 404);
 
-        const outOfScopeReviews = await handleBff(
-          makeBffRequest("admin/reviews"),
-          "admin/reviews",
+        const unknownAdminRoute = await handleBff(
+          makeBffRequest("admin/unknown-resource"),
+          "admin/unknown-resource",
           makeDeps(),
         );
-        assert.equal(outOfScopeReviews.status, 404);
-
-        const outOfScopeComplaints = await handleBff(
-          makeBffRequest("admin/complaints"),
-          "admin/complaints",
-          makeDeps(),
-        );
-        assert.equal(outOfScopeComplaints.status, 404);
+        assert.equal(unknownAdminRoute.status, 404);
 
         assert.equal(calls.length, 0);
 
@@ -2057,5 +2055,291 @@ describe("D2 Master-data Unicode code-point name validation (FE + BFF)", () => {
         assert.equal(calls.length, 1);
       },
     );
+  });
+});
+
+describe("Cluster 7B admin reviews & complaints BFF + client", () => {
+  const SAMPLE_REVIEW = {
+    id: "9007199254740993",
+    bookingId: "5001",
+    rating: 5,
+    comment: "Dịch vụ chu đáo",
+    providerResponse: "Cảm ơn bạn",
+    respondedBy: { id: "30", fullName: "Chủ cơ sở" },
+    respondedAt: "2026-12-07T09:00:00.000Z",
+    isVisible: true,
+    createdAt: "2026-12-07T08:00:00.000Z",
+    updatedAt: "2026-12-07T09:00:00.000Z",
+    booking: {
+      id: "5001",
+      customerId: "20",
+      providerId: "7",
+      serviceId: "12",
+      status: "COMPLETED" as const,
+    },
+  };
+
+  const SAMPLE_COMPLAINT = {
+    id: "9007199254740994",
+    bookingId: "5001",
+    createdBy: "20",
+    reason: "Dịch vụ chậm 30 phút",
+    status: "OPEN" as const,
+    adminNote: null,
+    resolvedBy: null,
+    resolvedAt: null,
+    createdAt: "2026-12-07T09:30:00.000Z",
+    updatedAt: "2026-12-07T09:30:00.000Z",
+  };
+
+  it("validates decoders, complaint note input, and review visibility reconciliation", () => {
+    assert.equal(decodeAdminReview(SAMPLE_REVIEW).id, SAMPLE_REVIEW.id);
+    assert.throws(() => decodeAdminReview({ ...SAMPLE_REVIEW, rating: 6 }));
+    assert.equal(decodeAdminComplaint(SAMPLE_COMPLAINT).id, SAMPLE_COMPLAINT.id);
+    assert.throws(() =>
+      decodeAdminComplaint({ ...SAMPLE_COMPLAINT, status: "CLOSED" }),
+    );
+    assert.deepEqual(validateAdminComplaintActionInput({}), {
+      ok: true,
+      payload: {},
+    });
+    assert.deepEqual(validateAdminComplaintActionInput({ adminNote: "  OK  " }), {
+      ok: true,
+      payload: { adminNote: "OK" },
+    });
+    assert.deepEqual(validateAdminComplaintActionInput({ adminNote: "   " }), {
+      ok: true,
+      payload: { adminNote: null },
+    });
+    assert.deepEqual(
+      validateAdminComplaintActionInput({ adminNote: "bad\u0000" }),
+      { ok: false, code: "INVALID_INPUT" },
+    );
+
+    assert.equal(reconcileAdminReviewVisibility(false, true, false), "target-observed");
+    assert.equal(reconcileAdminReviewVisibility(true, true, false), "source-observed");
+    assert.equal(reconcileAdminReviewVisibility(null, true, false), "not-found");
+  });
+
+  it("handles all 9 admin reviews & complaints BFF routes with strict validation, projection, and error sanitization", async () => {
+    await withMockedBffEnv(
+      (call) => {
+        if (call.pathname.endsWith("/admin/reviews")) {
+          return Response.json([
+            {
+              ...SAMPLE_REVIEW,
+              secretLeak: "STRIP_ME",
+              respondedBy: { ...SAMPLE_REVIEW.respondedBy, passwordHash: "LEAK" },
+            },
+          ]);
+        }
+        if (call.pathname.endsWith(`/admin/reviews/${SAMPLE_REVIEW.id}/hide`)) {
+          return Response.json({ ...SAMPLE_REVIEW, isVisible: false, secretLeak: "STRIP_ME" });
+        }
+        if (call.pathname.endsWith(`/admin/reviews/${SAMPLE_REVIEW.id}/restore`)) {
+          return Response.json({ ...SAMPLE_REVIEW, isVisible: true, secretLeak: "STRIP_ME" });
+        }
+        if (call.pathname.endsWith(`/admin/reviews/${SAMPLE_REVIEW.id}`)) {
+          return Response.json({ ...SAMPLE_REVIEW, secretLeak: "STRIP_ME" });
+        }
+        if (call.pathname.endsWith("/admin/complaints")) {
+          return Response.json([{ ...SAMPLE_COMPLAINT, secretLeak: "STRIP_ME" }]);
+        }
+        if (call.pathname.endsWith(`/admin/complaints/${SAMPLE_COMPLAINT.id}/review`)) {
+          return Response.json({
+            ...SAMPLE_COMPLAINT,
+            status: "IN_REVIEW",
+            adminNote: "Đang kiểm tra",
+            secretLeak: "STRIP_ME",
+          });
+        }
+        if (call.pathname.endsWith(`/admin/complaints/${SAMPLE_COMPLAINT.id}/resolve`)) {
+          return Response.json({
+            ...SAMPLE_COMPLAINT,
+            status: "RESOLVED",
+            adminNote: "Đã xử lý",
+            resolvedBy: "1",
+            resolvedAt: "2026-12-07T11:00:00.000Z",
+          });
+        }
+        if (call.pathname.endsWith(`/admin/complaints/${SAMPLE_COMPLAINT.id}/reject`)) {
+          return Response.json({
+            ...SAMPLE_COMPLAINT,
+            status: "REJECTED",
+            adminNote: "Không đủ cơ sở",
+            resolvedBy: "1",
+            resolvedAt: "2026-12-07T11:00:00.000Z",
+          });
+        }
+        if (call.pathname.endsWith(`/admin/complaints/${SAMPLE_COMPLAINT.id}`)) {
+          return Response.json({ ...SAMPLE_COMPLAINT, secretLeak: "STRIP_ME" });
+        }
+        throw new Error(`Unexpected upstream ${call.method} ${call.pathname}`);
+      },
+      async (calls) => {
+        // 1. Reviews list & detail + bodyless hide/restore
+        const revList = await handleBff(makeBffRequest("admin/reviews"), "admin/reviews", makeDeps());
+        assert.equal(revList.status, 200);
+        assert.equal(revList.headers.get("cache-control"), "private, no-store, max-age=0");
+        assert.equal(revList.headers.get("vary"), "Cookie");
+        const revListText = await revList.text();
+        assert.equal(revListText.includes("STRIP_ME"), false);
+        assert.equal(revListText.includes("passwordHash"), false);
+
+        const revDetail = await handleBff(
+          makeBffRequest(`admin/reviews/${SAMPLE_REVIEW.id}`),
+          `admin/reviews/${SAMPLE_REVIEW.id}`,
+          makeDeps(),
+        );
+        assert.equal(revDetail.status, 200);
+
+        // Hide accepts bodyless PATCH and rejects non-empty body
+        const hideOk = await handleBff(
+          makeBffRequest(`admin/reviews/${SAMPLE_REVIEW.id}/hide`, { method: "PATCH" }),
+          `admin/reviews/${SAMPLE_REVIEW.id}/hide`,
+          makeDeps(),
+        );
+        assert.equal(hideOk.status, 200);
+        assert.equal((await hideOk.json()).isVisible, false);
+
+        const hideBadBody = await handleBff(
+          makeBffRequest(`admin/reviews/${SAMPLE_REVIEW.id}/hide`, {
+            method: "PATCH",
+            body: JSON.stringify({ reason: "not allowed" }),
+          }),
+          `admin/reviews/${SAMPLE_REVIEW.id}/hide`,
+          makeDeps(),
+        );
+        assert.equal(hideBadBody.status, 400);
+
+        const restoreOk = await handleBff(
+          makeBffRequest(`admin/reviews/${SAMPLE_REVIEW.id}/restore`, {
+            method: "PATCH",
+            body: "{}",
+          }),
+          `admin/reviews/${SAMPLE_REVIEW.id}/restore`,
+          makeDeps(),
+        );
+        assert.equal(restoreOk.status, 200);
+        assert.equal((await restoreOk.json()).isVisible, true);
+
+        // 2. Complaints list + status query + detail + review/resolve/reject
+        const badStatus = await handleBff(
+          makeBffRequest("admin/complaints", { query: "status=CLOSED" }),
+          "admin/complaints",
+          makeDeps(),
+        );
+        assert.equal(badStatus.status, 400);
+        assert.equal((await badStatus.json()).code, "INVALID_QUERY");
+
+        const compList = await handleBff(
+          makeBffRequest("admin/complaints", { query: "status=OPEN" }),
+          "admin/complaints",
+          makeDeps(),
+        );
+        assert.equal(compList.status, 200);
+        assert.equal((await compList.text()).includes("STRIP_ME"), false);
+
+        const compDetail = await handleBff(
+          makeBffRequest(`admin/complaints/${SAMPLE_COMPLAINT.id}`),
+          `admin/complaints/${SAMPLE_COMPLAINT.id}`,
+          makeDeps(),
+        );
+        assert.equal(compDetail.status, 200);
+
+        const reviewPatch = await handleBff(
+          makeBffRequest(`admin/complaints/${SAMPLE_COMPLAINT.id}/review`, {
+            method: "PATCH",
+            body: JSON.stringify({ adminNote: "  Đang kiểm tra  " }),
+          }),
+          `admin/complaints/${SAMPLE_COMPLAINT.id}/review`,
+          makeDeps(),
+        );
+        assert.equal(reviewPatch.status, 200);
+        assert.equal((await reviewPatch.json()).status, "IN_REVIEW");
+
+        const resolvePatch = await handleBff(
+          makeBffRequest(`admin/complaints/${SAMPLE_COMPLAINT.id}/resolve`, {
+            method: "PATCH",
+            body: JSON.stringify({ adminNote: "Đã xử lý" }),
+          }),
+          `admin/complaints/${SAMPLE_COMPLAINT.id}/resolve`,
+          makeDeps(),
+        );
+        assert.equal(resolvePatch.status, 200);
+        assert.equal((await resolvePatch.json()).status, "RESOLVED");
+
+        const rejectPatch = await handleBff(
+          makeBffRequest(`admin/complaints/${SAMPLE_COMPLAINT.id}/reject`, {
+            method: "PATCH",
+          }),
+          `admin/complaints/${SAMPLE_COMPLAINT.id}/reject`,
+          makeDeps(),
+        );
+        assert.equal(rejectPatch.status, 200);
+        assert.equal((await rejectPatch.json()).status, "REJECTED");
+
+        // Reject NUL or unknown fields on complaint PATCH
+        for (const badBody of [{ adminNote: "a\u0000b" }, { status: "RESOLVED" }]) {
+          const badRes = await handleBff(
+            makeBffRequest(`admin/complaints/${SAMPLE_COMPLAINT.id}/resolve`, {
+              method: "PATCH",
+              body: JSON.stringify(badBody),
+            }),
+            `admin/complaints/${SAMPLE_COMPLAINT.id}/resolve`,
+            makeDeps(),
+          );
+          assert.equal(badRes.status, 400);
+        }
+        assert.equal(calls.length, 9);
+      },
+    );
+
+    // Sanitized error codes
+    const errorMapCases = [
+      { path: `admin/reviews/${SAMPLE_REVIEW.id}`, method: "GET" as const, status: 404, msg: "Review not found", code: "REVIEW_NOT_FOUND" },
+      { path: `admin/reviews/${SAMPLE_REVIEW.id}/hide`, method: "PATCH" as const, status: 409, msg: "Review is already hidden", code: "REVIEW_ALREADY_HIDDEN" },
+      { path: `admin/reviews/${SAMPLE_REVIEW.id}/restore`, method: "PATCH" as const, status: 409, msg: "Review is already visible", code: "REVIEW_ALREADY_VISIBLE" },
+      { path: `admin/complaints/${SAMPLE_COMPLAINT.id}`, method: "GET" as const, status: 404, msg: "Complaint not found", code: "COMPLAINT_NOT_FOUND" },
+      { path: `admin/complaints/${SAMPLE_COMPLAINT.id}/review`, method: "PATCH" as const, status: 409, msg: "Complaint must be OPEN for this action", code: "COMPLAINT_NOT_OPEN" },
+      { path: `admin/complaints/${SAMPLE_COMPLAINT.id}/resolve`, method: "PATCH" as const, status: 409, msg: "Complaint must be IN_REVIEW for this action", code: "COMPLAINT_NOT_IN_REVIEW" },
+    ];
+    for (const tc of errorMapCases) {
+      await withMockedBffEnv(
+        () => Response.json({ message: tc.msg }, { status: tc.status }),
+        async () => {
+          const res = await handleBff(
+            makeBffRequest(tc.path, { method: tc.method }),
+            tc.path,
+            makeDeps(),
+          );
+          assert.equal(res.status, tc.status);
+          const raw = await res.text();
+          assert.equal(raw.includes(tc.msg), false);
+          assert.equal((JSON.parse(raw) as { code: string }).code, tc.code);
+        },
+      );
+    }
+
+    // Public cache invalidation on hideAdminReview / restoreAdminReview
+    const invalidatedPublic: string[] = [];
+    const publicCache = new QueryCache();
+    const origInvalidate = publicCache.invalidate.bind(publicCache);
+    publicCache.invalidate = (prefix) => {
+      invalidatedPublic.push(JSON.stringify(prefix));
+      origInvalidate(prefix);
+    };
+    const api = createAdminWorkspaceApi({
+      cache: null,
+      publicCache,
+      bffRequestImpl: async (_path, _options, decode) => {
+        const raw = { ...SAMPLE_REVIEW, isVisible: false };
+        return { status: 200, body: decode ? decode(raw) : raw, headers: new Headers() };
+      },
+    });
+    await api.hideAdminReview(SAMPLE_REVIEW.id);
+    for (const prefix of PUBLIC_REVIEW_CACHE_PREFIXES) {
+      assert.ok(invalidatedPublic.includes(JSON.stringify(prefix)));
+    }
   });
 });

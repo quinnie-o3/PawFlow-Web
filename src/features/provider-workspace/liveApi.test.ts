@@ -21,10 +21,13 @@ import {
   decodeProviderBookings,
   decodeProviderDashboard,
   decodeProviderProfile,
+  decodeProviderReview,
+  decodeProviderReviewPage,
   decodeProviderService,
   decodeProviderServices,
   decodeWorkingHour,
   decodeWorkingHours,
+  normalizeProviderReviewResponseText,
   normalizeServicePriceInput,
   normalizeTimeToHhMm,
   ProviderWorkspaceApiError,
@@ -1810,5 +1813,295 @@ describe("createProviderWorkspaceApi operations, error taxonomy, cache invalidat
         assert.equal(JSON.parse(forwardedBody!).price, "9999999999.95");
       },
     );
+  });
+});
+
+describe("Cluster 7B provider reviews BFF + client + decoders", () => {
+  const SAMPLE_PROVIDER_REVIEW = {
+    id: "9007199254740993",
+    rating: 5,
+    comment: "Cơ sở rất sạch sẽ",
+    isVisible: true,
+    createdAt: "2026-12-07T08:00:00.000Z",
+    customer: { fullName: "Nguyễn Minh Anh" },
+    booking: {
+      id: "100",
+      service: { id: "5", name: "Full Grooming" },
+      slot: {
+        slotDate: "2026-12-07",
+        startTime: "09:00:00",
+      },
+    },
+    response: null,
+  };
+
+  it("decodes provider review page and validates response text normalization", () => {
+    assert.equal(
+      normalizeProviderReviewResponseText("  Xin chào\r\nCảm ơn  "),
+      "Xin chào\nCảm ơn",
+    );
+    const decoded = decodeProviderReview(SAMPLE_PROVIDER_REVIEW);
+    assert.equal(decoded.id, SAMPLE_PROVIDER_REVIEW.id);
+    const page = decodeProviderReviewPage({
+      items: [SAMPLE_PROVIDER_REVIEW],
+      meta: {
+        page: 1,
+        limit: 10,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+      query: {
+        maxId: SAMPLE_PROVIDER_REVIEW.id,
+        rating: 5,
+        visibility: "all",
+        responded: "unresponded",
+        sort: "newest",
+      },
+    });
+    assert.equal(page.items.length, 1);
+    assert.equal(page.query.maxId, SAMPLE_PROVIDER_REVIEW.id);
+    assert.throws(() =>
+      decodeProviderReview({ ...SAMPLE_PROVIDER_REVIEW, rating: 0 }),
+    );
+  });
+
+  it("enforces BFF query allowlist, Unicode response validation, strict projection, and review error sanitization", async () => {
+    const deps = { store: stubStore() };
+    let upstreamCount = 0;
+
+    await withStubbedBffEnv(
+      async (input, init) => {
+        upstreamCount++;
+        const url = String(input);
+        if (url.includes("/providers/me/reviews/") && init?.method === "POST") {
+          return Response.json(
+            {
+              ...SAMPLE_PROVIDER_REVIEW,
+              internalLeak: "SECRET_SHOULD_STRIP",
+              customer: {
+                ...SAMPLE_PROVIDER_REVIEW.customer,
+                email: "leak@private.test",
+              },
+              response: {
+                text: "Cảm ơn bạn",
+                respondedAt: "2026-12-07T09:00:00.000Z",
+                respondedBy: {
+                  id: "30",
+                  fullName: "Chủ cơ sở",
+                  passwordHash: "LEAK",
+                },
+              },
+            },
+            { status: 201 },
+          );
+        }
+        return Response.json({
+          items: [
+            {
+              ...SAMPLE_PROVIDER_REVIEW,
+              customer: {
+                ...SAMPLE_PROVIDER_REVIEW.customer,
+                phone: "0900000000",
+              },
+            },
+          ],
+          meta: {
+            page: 1,
+            limit: 10,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+          query: {
+            maxId: SAMPLE_PROVIDER_REVIEW.id,
+            rating: 5,
+            visibility: "visible",
+            responded: "all",
+            sort: "rating_desc",
+          },
+          extraField: "LEAK",
+        });
+      },
+      async () => {
+        // Invalid queries rejected before upstream
+        for (const badQuery of [
+          "page=0",
+          "limit=51",
+          "rating=6",
+          "visibility=deleted",
+          "responded=maybe",
+          "sort=random",
+          "maxId=0",
+          "unknown=1",
+        ]) {
+          const badRes = await handleBff(
+            makeBffRequest("providers/me/reviews", {
+              method: "GET",
+              query: badQuery,
+            }),
+            "providers/me/reviews",
+            deps,
+          );
+          assert.equal(badRes.status, 400, badQuery);
+          assert.equal((await badRes.json()).code, "INVALID_QUERY");
+        }
+        assert.equal(upstreamCount, 0);
+
+        // Valid GET projects strictly without leaking customer PII
+        const listRes = await handleBff(
+          makeBffRequest("providers/me/reviews", {
+            method: "GET",
+            query: "page=1&limit=10&rating=5&visibility=visible&responded=all&sort=rating_desc",
+          }),
+          "providers/me/reviews",
+          deps,
+        );
+        assert.equal(listRes.status, 200);
+        assert.equal(
+          listRes.headers.get("cache-control"),
+          "private, no-store, max-age=0",
+        );
+        assert.equal(listRes.headers.get("vary"), "Cookie");
+        const listText = await listRes.text();
+        assert.equal(listText.includes("0900000000"), false);
+        assert.equal(listText.includes("extraField"), false);
+
+        // Invalid response texts rejected before upstream
+        for (const badBody of [
+          { text: "   " },
+          { text: "🐾".repeat(1001) },
+          { text: "bad\u0000text" },
+          { text: "ok", extra: true },
+        ]) {
+          const badRes = await handleBff(
+            makeBffRequest(`providers/me/reviews/${SAMPLE_PROVIDER_REVIEW.id}/response`, {
+              method: "POST",
+              body: badBody,
+            }),
+            `providers/me/reviews/${SAMPLE_PROVIDER_REVIEW.id}/response`,
+            deps,
+          );
+          assert.equal(badRes.status, 400);
+          assert.equal((await badRes.json()).code, "INVALID_INPUT");
+        }
+
+        // Valid 1000-emoji response succeeds and strips PII/secrets
+        const okRes = await handleBff(
+          makeBffRequest(`providers/me/reviews/${SAMPLE_PROVIDER_REVIEW.id}/response`, {
+            method: "POST",
+            body: { text: "🐾".repeat(1000) },
+          }),
+          `providers/me/reviews/${SAMPLE_PROVIDER_REVIEW.id}/response`,
+          deps,
+        );
+        assert.equal(okRes.status, 201);
+        const okText = await okRes.text();
+        assert.equal(okText.includes("SECRET_SHOULD_STRIP"), false);
+        assert.equal(okText.includes("leak@private.test"), false);
+        assert.equal(okText.includes("passwordHash"), false);
+      },
+    );
+
+    // Sanitized error mappings for review response errors
+    const errCases = [
+      {
+        status: 403,
+        msg: "A SUSPENDED provider cannot respond to reviews",
+        code: "PROVIDER_REVIEW_RESPOND_FORBIDDEN",
+      },
+      {
+        status: 403,
+        msg: "Only the provider owner can respond to reviews",
+        code: "FORBIDDEN_ROLE",
+      },
+      {
+        status: 404,
+        msg: "Review not found",
+        code: "REVIEW_NOT_FOUND",
+      },
+      {
+        status: 409,
+        msg: "Hidden reviews cannot be responded to",
+        code: "REVIEW_HIDDEN",
+      },
+      {
+        status: 409,
+        msg: "Review already has a response",
+        code: "REVIEW_ALREADY_RESPONDED",
+      },
+    ] as const;
+
+    for (const tc of errCases) {
+      await withStubbedBffEnv(
+        async () => Response.json({ message: tc.msg }, { status: tc.status }),
+        async () => {
+          const res = await handleBff(
+            makeBffRequest(`providers/me/reviews/${SAMPLE_PROVIDER_REVIEW.id}/response`, {
+              method: "POST",
+              body: { text: "Cảm ơn bạn" },
+            }),
+            `providers/me/reviews/${SAMPLE_PROVIDER_REVIEW.id}/response`,
+            deps,
+          );
+          assert.equal(res.status, tc.status);
+          const raw = await res.text();
+          assert.equal(raw.includes(tc.msg), false);
+          assert.equal((JSON.parse(raw) as { code: string }).code, tc.code);
+        },
+      );
+    }
+
+    // Client wrapper validates text and calls correct BFF paths
+    const sent: Array<{ path: string; method?: string; body?: unknown }> = [];
+    const api = createProviderWorkspaceApi({
+      cache: null,
+      bffRequestImpl: async (path, options, decode) => {
+        sent.push({ path, method: options?.method, body: options?.body });
+        const raw =
+          options?.method === "POST"
+            ? {
+                ...SAMPLE_PROVIDER_REVIEW,
+                response: {
+                  text: "Cảm ơn",
+                  respondedAt: "2026-12-07T09:00:00.000Z",
+                  respondedBy: { id: "30", fullName: "Owner" },
+                },
+              }
+            : {
+                items: [SAMPLE_PROVIDER_REVIEW],
+                meta: {
+                  page: 1,
+                  limit: 10,
+                  totalItems: 1,
+                  totalPages: 1,
+                  hasNextPage: false,
+                  hasPreviousPage: false,
+                },
+                query: {
+                  maxId: SAMPLE_PROVIDER_REVIEW.id,
+                  rating: null,
+                  visibility: "all",
+                  responded: "all",
+                  sort: "newest",
+                },
+              };
+        return {
+          status: options?.method === "POST" ? 201 : 200,
+          body: decode ? decode(raw) : raw,
+          headers: new Headers(),
+        };
+      },
+    });
+    const page = await api.listProviderReviews({ page: 1, limit: 10 });
+    assert.equal(page.items.length, 1);
+    const updated = await api.respondToProviderReview(
+      SAMPLE_PROVIDER_REVIEW.id,
+      { text: "  Cảm ơn\r\nbạn  " },
+    );
+    assert.equal(updated.response?.text, "Cảm ơn");
+    assert.deepEqual(sent[1].body, { text: "Cảm ơn\nbạn" });
   });
 });

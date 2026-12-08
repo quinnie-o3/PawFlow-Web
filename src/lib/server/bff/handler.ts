@@ -62,7 +62,24 @@ function isBookingPath(path: string): boolean {
   return detail !== null && validBigIntId(detail[1]);
 }
 
+function isCustomerFeedbackPath(path: string): boolean {
+  if (path === "reviews/mine" || path === "complaints/mine") return true;
+  const bookingFeedback =
+    /^bookings\/([1-9]\d{0,18})\/(?:reviews|complaints)$/.exec(path);
+  if (bookingFeedback) return validBigIntId(bookingFeedback[1]);
+  const complaintDetail = /^complaints\/mine\/([1-9]\d{0,18})$/.exec(path);
+  return complaintDetail !== null && validBigIntId(complaintDetail[1]);
+}
+
+function isProviderReviewPath(path: string): boolean {
+  if (path === "providers/me/reviews") return true;
+  const respond =
+    /^providers\/me\/reviews\/([1-9]\d{0,18})\/response$/.exec(path);
+  return respond !== null && validBigIntId(respond[1]);
+}
+
 function isProviderPath(path: string): boolean {
+  if (isProviderReviewPath(path)) return true;
   if (
     path === "providers/me" ||
     path === "providers/working-hours" ||
@@ -102,6 +119,37 @@ const ADMIN_USER_ROLES = new Set([
 ]);
 const ADMIN_USER_STATUSES = new Set(["ACTIVE", "INACTIVE", "SUSPENDED"]);
 const ADMIN_MASTER_DATA_STATUSES = new Set(["ACTIVE", "INACTIVE"]);
+const ADMIN_COMPLAINT_STATUSES = new Set([
+  "OPEN",
+  "IN_REVIEW",
+  "RESOLVED",
+  "REJECTED",
+]);
+const BOOKING_STATUSES_SET = new Set([
+  "PENDING_CONFIRMATION",
+  "CONFIRMED",
+  "REJECTED",
+  "COMPLETED",
+  "CANCELLED",
+  "NO_SHOW",
+]);
+const PROVIDER_REVIEW_VISIBILITY_FILTERS = new Set([
+  "all",
+  "visible",
+  "hidden",
+]);
+const PROVIDER_REVIEW_RESPONDED_FILTERS = new Set([
+  "all",
+  "responded",
+  "unresponded",
+]);
+const PROVIDER_REVIEW_SORTS = new Set([
+  "newest",
+  "oldest",
+  "rating_desc",
+  "rating_asc",
+]);
+const TIME_OF_DAY_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
 const ADMIN_ACTIVITY_TARGET_TYPES = new Set([
   "PROVIDER",
   "REVIEW",
@@ -208,7 +256,19 @@ function isAdminBodylessPatch(path: string, method: string): boolean {
   if (categoryAction) return validBigIntId(categoryAction[1]);
   const petTypeAction =
     /^admin\/pet-types\/([1-9]\d{0,18})\/(?:activate|deactivate)$/.exec(path);
-  return petTypeAction !== null && validBigIntId(petTypeAction[1]);
+  if (petTypeAction) return validBigIntId(petTypeAction[1]);
+  const reviewAction =
+    /^admin\/reviews\/([1-9]\d{0,18})\/(?:hide|restore)$/.exec(path);
+  return reviewAction !== null && validBigIntId(reviewAction[1]);
+}
+
+function isAdminOptionalBodyPatch(path: string, method: string): boolean {
+  if (method !== "PATCH") return false;
+  const complaintAction =
+    /^admin\/complaints\/([1-9]\d{0,18})\/(?:review|resolve|reject)$/.exec(
+      path,
+    );
+  return complaintAction !== null && validBigIntId(complaintAction[1]);
 }
 
 function isAdminPath(path: string): boolean {
@@ -218,7 +278,9 @@ function isAdminPath(path: string): boolean {
     path === "admin/users" ||
     path === "admin/service-categories" ||
     path === "admin/pet-types" ||
-    path === "admin/activity-logs"
+    path === "admin/activity-logs" ||
+    path === "admin/reviews" ||
+    path === "admin/complaints"
   ) {
     return true;
   }
@@ -241,7 +303,15 @@ function isAdminPath(path: string): boolean {
     );
   if (petType) return validBigIntId(petType[1]);
   const activityLog = /^admin\/activity-logs\/([1-9]\d{0,18})$/.exec(path);
-  return activityLog !== null && validBigIntId(activityLog[1]);
+  if (activityLog) return validBigIntId(activityLog[1]);
+  const review =
+    /^admin\/reviews\/([1-9]\d{0,18})(?:\/(?:hide|restore))?$/.exec(path);
+  if (review) return validBigIntId(review[1]);
+  const complaint =
+    /^admin\/complaints\/([1-9]\d{0,18})(?:\/(?:review|resolve|reject))?$/.exec(
+      path,
+    );
+  return complaint !== null && validBigIntId(complaint[1]);
 }
 
 function assertNoQueryParams(request: Request): void {
@@ -445,6 +515,167 @@ function validateAdminMasterDataBody(
   }
 }
 
+function parseProviderReviewsQuery(request: Request): string {
+  const values = readSingleAllowedQueryParams(
+    request,
+    new Set([
+      "page",
+      "limit",
+      "maxId",
+      "rating",
+      "visibility",
+      "responded",
+      "sort",
+    ]),
+  );
+  const out = new URLSearchParams();
+
+  const page = values.get("page");
+  if (page !== undefined) {
+    if (!/^[1-9]\d{0,3}$/.test(page)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    const parsedPage = Number(page);
+    if (!Number.isSafeInteger(parsedPage) || parsedPage < 1 || parsedPage > 1000) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("page", String(parsedPage));
+  }
+
+  const limit = values.get("limit");
+  if (limit !== undefined) {
+    if (!/^[1-9]\d?$/.test(limit)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    const parsedLimit = Number(limit);
+    if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("limit", String(parsedLimit));
+  }
+
+  const maxId = values.get("maxId");
+  if (maxId !== undefined) {
+    if (!validBigIntId(maxId)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("maxId", maxId);
+  }
+
+  const rating = values.get("rating");
+  if (rating !== undefined) {
+    if (!/^[1-5]$/.test(rating)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("rating", rating);
+  }
+
+  const visibility = values.get("visibility");
+  if (visibility !== undefined) {
+    if (!PROVIDER_REVIEW_VISIBILITY_FILTERS.has(visibility)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("visibility", visibility);
+  }
+
+  const responded = values.get("responded");
+  if (responded !== undefined) {
+    if (!PROVIDER_REVIEW_RESPONDED_FILTERS.has(responded)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("responded", responded);
+  }
+
+  const sort = values.get("sort");
+  if (sort !== undefined) {
+    if (!PROVIDER_REVIEW_SORTS.has(sort)) {
+      throw new ApiError("http", 400, "INVALID_QUERY");
+    }
+    out.set("sort", sort);
+  }
+
+  const query = out.toString();
+  return query ? `?${query}` : "";
+}
+
+function validateCreateReviewBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["rating", "comment"], "INVALID_INPUT");
+  if (
+    typeof body.rating !== "number" ||
+    !Number.isSafeInteger(body.rating) ||
+    body.rating < 1 ||
+    body.rating > 5
+  ) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const out: Record<string, unknown> = { rating: body.rating };
+  if (Object.hasOwn(body, "comment") && body.comment !== undefined) {
+    if (body.comment === null) {
+      out.comment = null;
+    } else if (
+      typeof body.comment !== "string" ||
+      body.comment.includes("\u0000")
+    ) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    } else {
+      const trimmed = body.comment.trim();
+      out.comment = trimmed === "" ? null : trimmed;
+    }
+  }
+  return out;
+}
+
+function validateCreateComplaintBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["reason"], "INVALID_INPUT");
+  if (typeof body.reason !== "string" || body.reason.includes("\u0000")) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const trimmed = body.reason.trim();
+  if (trimmed.length < 1 || trimmed.length > 2000) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return { reason: trimmed };
+}
+
+function validateProviderReviewResponseBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["text"], "INVALID_INPUT");
+  if (typeof body.text !== "string" || body.text.includes("\u0000")) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const normalized = body.text.replace(/\r\n?/g, "\n").trim();
+  const codePointLen = Array.from(normalized).length;
+  if (codePointLen < 1 || codePointLen > 1000) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  return { text: normalized };
+}
+
+function validateAdminComplaintActionBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["adminNote"], "INVALID_INPUT");
+  if (!Object.hasOwn(body, "adminNote") || body.adminNote === undefined) {
+    return {};
+  }
+  if (body.adminNote === null) {
+    return { adminNote: null };
+  }
+  if (
+    typeof body.adminNote !== "string" ||
+    body.adminNote.includes("\u0000")
+  ) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const trimmed = body.adminNote.trim();
+  return { adminNote: trimmed === "" ? null : trimmed };
+}
+
 // Exact public PawFlow-API booking exception messages mapped to stable machine
 // codes so BFF error responses stay sanitized without losing conflict semantics.
 const BOOKING_ERROR_CODES: Readonly<
@@ -501,6 +732,78 @@ function bookingErrorCode(path: string, error: ApiError): string | null {
     : null;
 }
 
+const CUSTOMER_FEEDBACK_ERROR_CODES: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  "404": {
+    "Booking not found": "BOOKING_NOT_FOUND",
+    "Provider not found": "PROVIDER_UNAVAILABLE",
+    "Complaint not found": "COMPLAINT_NOT_FOUND",
+  },
+  "409": {
+    "Only completed bookings can be reviewed": "REVIEW_BOOKING_NOT_COMPLETED",
+    "A review has already been submitted for this booking": "ALREADY_REVIEWED",
+    "An active complaint already exists for this booking":
+      "ACTIVE_COMPLAINT_EXISTS",
+  },
+};
+
+const CUSTOMER_FEEDBACK_ERROR_PATTERNS: Readonly<
+  Record<string, readonly Readonly<{ pattern: RegExp; code: string }>[]>
+> = {
+  "409": [
+    {
+      pattern: /^A complaint cannot be created for a booking in .+ status$/,
+      code: "COMPLAINT_BOOKING_INELIGIBLE",
+    },
+  ],
+};
+
+function customerFeedbackErrorCode(
+  path: string,
+  error: ApiError,
+): string | null {
+  if (!isCustomerFeedbackPath(path)) return null;
+  if (error.kind === "invalid-response") return "INVALID_RESPONSE";
+  if (error.kind === "network") return "NETWORK_ERROR";
+  if (error.kind === "config") return "CONFIG_ERROR";
+  if (error.kind !== "http" || error.status === null) return null;
+  if (error.status >= 500) return "SERVER_ERROR";
+  if (error.status === 401) return "SESSION_ENDED";
+  if (error.status === 429) return "RATE_LIMITED";
+  const statusKey = String(error.status);
+  if (error.serverMessage) {
+    const exactByStatus = CUSTOMER_FEEDBACK_ERROR_CODES[statusKey];
+    if (exactByStatus && Object.hasOwn(exactByStatus, error.serverMessage)) {
+      return exactByStatus[error.serverMessage];
+    }
+    const patternsByStatus = CUSTOMER_FEEDBACK_ERROR_PATTERNS[statusKey];
+    if (patternsByStatus) {
+      for (const entry of patternsByStatus) {
+        if (entry.pattern.test(error.serverMessage)) {
+          return entry.code;
+        }
+      }
+    }
+  }
+  if (
+    error.status === 400 ||
+    error.status === 413 ||
+    error.status === 415 ||
+    error.status === 422
+  ) {
+    return "INVALID_REQUEST";
+  }
+  if (error.status === 403) return "CUSTOMER_REQUIRED";
+  if (error.status === 404) {
+    return /^complaints\/mine\/[1-9]\d{0,18}$/.test(path)
+      ? "COMPLAINT_NOT_FOUND"
+      : "BOOKING_NOT_FOUND";
+  }
+  if (error.status === 409) return "BOOKING_CONFLICT";
+  return null;
+}
+
 // Exact and anchored-regex public PawFlow-API provider exception messages mapped
 // to stable machine codes; raw upstream messages and 5xx details never leak.
 const PROVIDER_ERROR_CODES: Readonly<
@@ -526,6 +829,7 @@ const PROVIDER_ERROR_CODES: Readonly<
       "STAFF_ASSOCIATION_REQUIRED",
     "You do not have permission to access this resource": "FORBIDDEN_ROLE",
     "You do not have permission to manage provider bookings": "FORBIDDEN_ROLE",
+    "Only the provider owner can respond to reviews": "FORBIDDEN_ROLE",
     "Authenticated user is required": "FORBIDDEN_ROLE",
     "Forbidden resource": "FORBIDDEN_ROLE",
   },
@@ -536,6 +840,7 @@ const PROVIDER_ERROR_CODES: Readonly<
     "Active service category not found": "CATEGORY_NOT_FOUND",
     "Availability slot not found": "SLOT_NOT_FOUND",
     "Booking not found": "BOOKING_NOT_FOUND",
+    "Review not found": "REVIEW_NOT_FOUND",
   },
   "409": {
     "This working-hour entry already exists": "WORKING_HOUR_DUPLICATE",
@@ -549,6 +854,8 @@ const PROVIDER_ERROR_CODES: Readonly<
     "Only a confirmed booking can be updated": "BOOKING_NOT_CONFIRMED",
     "Availability slot has no reserved capacity to release":
       "NO_RESERVED_CAPACITY",
+    "Hidden reviews cannot be responded to": "REVIEW_HIDDEN",
+    "Review already has a response": "REVIEW_ALREADY_RESPONDED",
   },
 };
 
@@ -560,6 +867,11 @@ const PROVIDER_ERROR_PATTERNS: Readonly<
       pattern:
         /^A (?:PENDING|REJECTED|SUSPENDED) provider cannot confirm bookings$/,
       code: "PROVIDER_CONFIRM_FORBIDDEN",
+    },
+    {
+      pattern:
+        /^A (?:PENDING|REJECTED|SUSPENDED) provider cannot respond to reviews$/,
+      code: "PROVIDER_REVIEW_RESPOND_FORBIDDEN",
     },
   ],
   "409": [
@@ -638,6 +950,10 @@ const ADMIN_ERROR_CODES: Readonly<
     "Service category not found": "SERVICE_CATEGORY_NOT_FOUND",
     "Pet type not found": "PET_TYPE_NOT_FOUND",
     "Admin activity log not found": "ACTIVITY_LOG_NOT_FOUND",
+    "Review not found": "REVIEW_NOT_FOUND",
+    "Booking not found for review": "BOOKING_NOT_FOUND",
+    "Provider not found for review": "PROVIDER_NOT_FOUND",
+    "Complaint not found": "COMPLAINT_NOT_FOUND",
   },
   "409": {
     "Provider must be PENDING to approve": "PROVIDER_NOT_PENDING",
@@ -658,6 +974,10 @@ const ADMIN_ERROR_CODES: Readonly<
     "Pet type name already exists": "PET_TYPE_NAME_DUPLICATE",
     "Pet type must be INACTIVE for this action": "PET_TYPE_NOT_INACTIVE",
     "Pet type must be ACTIVE for this action": "PET_TYPE_NOT_ACTIVE",
+    "Review is already hidden": "REVIEW_ALREADY_HIDDEN",
+    "Review is already visible": "REVIEW_ALREADY_VISIBLE",
+    "Complaint must be OPEN for this action": "COMPLAINT_NOT_OPEN",
+    "Complaint must be IN_REVIEW for this action": "COMPLAINT_NOT_IN_REVIEW",
   },
 };
 
@@ -1742,6 +2062,386 @@ function publicResponse(
   if (path === "notification-preferences") {
     return projectNotificationPreferences(body);
   }
+  const projectCustomerReview = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "bookingId",
+      "rating",
+      "comment",
+      "providerResponse",
+      "respondedAt",
+      "isVisible",
+      "createdAt",
+      "updatedAt",
+    ]);
+    if (
+      typeof base.id !== "string" ||
+      !validBigIntId(base.id) ||
+      typeof base.bookingId !== "string" ||
+      !validBigIntId(base.bookingId) ||
+      typeof base.rating !== "number" ||
+      !Number.isSafeInteger(base.rating) ||
+      base.rating < 1 ||
+      base.rating > 5 ||
+      (base.comment !== null && typeof base.comment !== "string") ||
+      (base.providerResponse !== null &&
+        typeof base.providerResponse !== "string") ||
+      (base.respondedAt !== null && !isIsoTimestamp(base.respondedAt)) ||
+      typeof base.isVisible !== "boolean" ||
+      !isIsoTimestamp(base.createdAt) ||
+      !isIsoTimestamp(base.updatedAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if ((base.providerResponse === null) !== (base.respondedAt === null)) {
+      throw new ApiError("invalid-response");
+    }
+    return base;
+  };
+  const projectCustomerComplaint = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "bookingId",
+      "reason",
+      "status",
+      "adminNote",
+      "resolvedAt",
+      "createdAt",
+      "updatedAt",
+    ]);
+    if (
+      typeof base.id !== "string" ||
+      !validBigIntId(base.id) ||
+      typeof base.bookingId !== "string" ||
+      !validBigIntId(base.bookingId) ||
+      typeof base.reason !== "string" ||
+      typeof base.status !== "string" ||
+      !ADMIN_COMPLAINT_STATUSES.has(base.status) ||
+      (base.adminNote !== null && typeof base.adminNote !== "string") ||
+      (base.resolvedAt !== null && !isIsoTimestamp(base.resolvedAt)) ||
+      !isIsoTimestamp(base.createdAt) ||
+      !isIsoTimestamp(base.updatedAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return base;
+  };
+  const projectAdminComplaint = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "bookingId",
+      "createdBy",
+      "reason",
+      "status",
+      "adminNote",
+      "resolvedBy",
+      "resolvedAt",
+      "createdAt",
+      "updatedAt",
+    ]);
+    if (
+      typeof base.id !== "string" ||
+      !validBigIntId(base.id) ||
+      typeof base.bookingId !== "string" ||
+      !validBigIntId(base.bookingId) ||
+      typeof base.createdBy !== "string" ||
+      !validBigIntId(base.createdBy) ||
+      typeof base.reason !== "string" ||
+      typeof base.status !== "string" ||
+      !ADMIN_COMPLAINT_STATUSES.has(base.status) ||
+      (base.adminNote !== null && typeof base.adminNote !== "string") ||
+      (base.resolvedBy !== null &&
+        (typeof base.resolvedBy !== "string" ||
+          !validBigIntId(base.resolvedBy))) ||
+      (base.resolvedAt !== null && !isIsoTimestamp(base.resolvedAt)) ||
+      !isIsoTimestamp(base.createdAt) ||
+      !isIsoTimestamp(base.updatedAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return base;
+  };
+  const projectProviderReview = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "rating",
+      "comment",
+      "isVisible",
+      "createdAt",
+      "booking",
+      "customer",
+      "response",
+    ]);
+    if (
+      typeof base.id !== "string" ||
+      !validBigIntId(base.id) ||
+      typeof base.rating !== "number" ||
+      !Number.isSafeInteger(base.rating) ||
+      base.rating < 1 ||
+      base.rating > 5 ||
+      (base.comment !== null && typeof base.comment !== "string") ||
+      typeof base.isVisible !== "boolean" ||
+      !isIsoTimestamp(base.createdAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    const bookingObj = pick(base.booking, ["id", "service", "slot"]);
+    const serviceObj = pick(bookingObj.service, ["id", "name"]);
+    const slotObj = pick(bookingObj.slot, ["slotDate", "startTime"]);
+    if (
+      typeof bookingObj.id !== "string" ||
+      !validBigIntId(bookingObj.id) ||
+      typeof serviceObj.id !== "string" ||
+      !validBigIntId(serviceObj.id) ||
+      typeof serviceObj.name !== "string" ||
+      typeof slotObj.slotDate !== "string" ||
+      !isValidCalendarDate(slotObj.slotDate) ||
+      typeof slotObj.startTime !== "string" ||
+      !TIME_OF_DAY_PATTERN.test(slotObj.startTime)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    const customerObj = pick(base.customer, ["fullName"]);
+    if (typeof customerObj.fullName !== "string") {
+      throw new ApiError("invalid-response");
+    }
+    let response: {
+      text: string;
+      respondedAt: string;
+      respondedBy: { id: string; fullName: string } | null;
+    } | null = null;
+    if (base.response !== null) {
+      const respObj = pick(base.response, [
+        "text",
+        "respondedAt",
+        "respondedBy",
+      ]);
+      if (
+        typeof respObj.text !== "string" ||
+        !respObj.text.trim() ||
+        !isIsoTimestamp(respObj.respondedAt)
+      ) {
+        throw new ApiError("invalid-response");
+      }
+      let respondedBy: { id: string; fullName: string } | null = null;
+      if (respObj.respondedBy !== null) {
+        const rb = pick(respObj.respondedBy, ["id", "fullName"]);
+        if (
+          typeof rb.id !== "string" ||
+          !validBigIntId(rb.id) ||
+          typeof rb.fullName !== "string"
+        ) {
+          throw new ApiError("invalid-response");
+        }
+        respondedBy = { id: rb.id, fullName: rb.fullName };
+      }
+      response = {
+        text: respObj.text,
+        respondedAt: respObj.respondedAt,
+        respondedBy,
+      };
+    }
+    return {
+      id: base.id,
+      rating: base.rating,
+      comment: base.comment,
+      isVisible: base.isVisible,
+      createdAt: base.createdAt,
+      booking: {
+        id: bookingObj.id,
+        service: { id: serviceObj.id, name: serviceObj.name },
+        slot: { slotDate: slotObj.slotDate, startTime: slotObj.startTime },
+      },
+      customer: { fullName: customerObj.fullName },
+      response,
+    };
+  };
+  const projectProviderReviewPage = (value: unknown) => {
+    const source = pick(value, ["items", "meta", "query"]);
+    if (!Array.isArray(source.items)) throw new ApiError("invalid-response");
+    const items = source.items.map(projectProviderReview);
+    const meta = pick(source.meta, [
+      "page",
+      "limit",
+      "totalItems",
+      "totalPages",
+      "hasNextPage",
+      "hasPreviousPage",
+    ]);
+    for (const key of ["page", "limit", "totalItems", "totalPages"] as const) {
+      const num = meta[key];
+      const min = key === "page" || key === "limit" ? 1 : 0;
+      if (typeof num !== "number" || !Number.isSafeInteger(num) || num < min) {
+        throw new ApiError("invalid-response");
+      }
+    }
+    if (
+      typeof meta.hasNextPage !== "boolean" ||
+      typeof meta.hasPreviousPage !== "boolean"
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    const query = pick(source.query, [
+      "rating",
+      "visibility",
+      "responded",
+      "sort",
+      "maxId",
+    ]);
+    if (
+      query.rating !== null &&
+      (typeof query.rating !== "number" ||
+        !Number.isSafeInteger(query.rating) ||
+        query.rating < 1 ||
+        query.rating > 5)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if (
+      typeof query.visibility !== "string" ||
+      !PROVIDER_REVIEW_VISIBILITY_FILTERS.has(query.visibility) ||
+      typeof query.responded !== "string" ||
+      !PROVIDER_REVIEW_RESPONDED_FILTERS.has(query.responded) ||
+      typeof query.sort !== "string" ||
+      !PROVIDER_REVIEW_SORTS.has(query.sort)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if (
+      query.maxId !== null &&
+      (typeof query.maxId !== "string" || !validBigIntId(query.maxId))
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return { items, meta, query };
+  };
+  const projectAdminReview = (value: unknown) => {
+    const base = pick(value, [
+      "id",
+      "bookingId",
+      "rating",
+      "comment",
+      "providerResponse",
+      "respondedBy",
+      "respondedAt",
+      "isVisible",
+      "createdAt",
+      "updatedAt",
+      "booking",
+    ]);
+    if (
+      typeof base.id !== "string" ||
+      !validBigIntId(base.id) ||
+      typeof base.bookingId !== "string" ||
+      !validBigIntId(base.bookingId) ||
+      typeof base.rating !== "number" ||
+      !Number.isSafeInteger(base.rating) ||
+      base.rating < 1 ||
+      base.rating > 5 ||
+      (base.comment !== null && typeof base.comment !== "string") ||
+      (base.providerResponse !== null &&
+        typeof base.providerResponse !== "string") ||
+      (base.respondedAt !== null && !isIsoTimestamp(base.respondedAt)) ||
+      typeof base.isVisible !== "boolean" ||
+      !isIsoTimestamp(base.createdAt) ||
+      !isIsoTimestamp(base.updatedAt)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    if ((base.providerResponse === null) !== (base.respondedAt === null)) {
+      throw new ApiError("invalid-response");
+    }
+    let respondedBy: { id: string; fullName: string } | null = null;
+    if (base.respondedBy !== null) {
+      if (base.providerResponse === null) {
+        throw new ApiError("invalid-response");
+      }
+      const rb = pick(base.respondedBy, ["id", "fullName"]);
+      if (
+        typeof rb.id !== "string" ||
+        !validBigIntId(rb.id) ||
+        typeof rb.fullName !== "string"
+      ) {
+        throw new ApiError("invalid-response");
+      }
+      respondedBy = { id: rb.id, fullName: rb.fullName };
+    }
+    const bookingObj = pick(base.booking, [
+      "id",
+      "customerId",
+      "providerId",
+      "serviceId",
+      "status",
+    ]);
+    if (
+      typeof bookingObj.id !== "string" ||
+      !validBigIntId(bookingObj.id) ||
+      typeof bookingObj.customerId !== "string" ||
+      !validBigIntId(bookingObj.customerId) ||
+      typeof bookingObj.providerId !== "string" ||
+      !validBigIntId(bookingObj.providerId) ||
+      typeof bookingObj.serviceId !== "string" ||
+      !validBigIntId(bookingObj.serviceId) ||
+      typeof bookingObj.status !== "string" ||
+      !BOOKING_STATUSES_SET.has(bookingObj.status)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return {
+      id: base.id,
+      bookingId: base.bookingId,
+      rating: base.rating,
+      comment: base.comment,
+      providerResponse: base.providerResponse,
+      respondedBy,
+      respondedAt: base.respondedAt,
+      isVisible: base.isVisible,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+      booking: bookingObj,
+    };
+  };
+  if (path === "reviews/mine") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectCustomerReview);
+  }
+  if (/^bookings\/[1-9]\d{0,18}\/reviews$/.test(path)) {
+    return projectCustomerReview(body);
+  }
+  if (path === "complaints/mine") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectCustomerComplaint);
+  }
+  if (
+    /^complaints\/mine\/[1-9]\d{0,18}$/.test(path) ||
+    /^bookings\/[1-9]\d{0,18}\/complaints$/.test(path)
+  ) {
+    return projectCustomerComplaint(body);
+  }
+  if (path === "providers/me/reviews") {
+    return projectProviderReviewPage(body);
+  }
+  if (/^providers\/me\/reviews\/[1-9]\d{0,18}\/response$/.test(path)) {
+    return projectProviderReview(body);
+  }
+  if (path === "admin/reviews") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectAdminReview);
+  }
+  if (/^admin\/reviews\/[1-9]\d{0,18}(?:\/(?:hide|restore))?$/.test(path)) {
+    return projectAdminReview(body);
+  }
+  if (path === "admin/complaints") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectAdminComplaint);
+  }
+  if (
+    /^admin\/complaints\/[1-9]\d{0,18}(?:\/(?:review|resolve|reject))?$/.test(
+      path,
+    )
+  ) {
+    return projectAdminComplaint(body);
+  }
   if (body === null) return null;
   if (path === "users/me")
     return pick(body, [
@@ -1810,6 +2510,7 @@ const errorResponse = (error: unknown, path = "") => {
         : error instanceof ApiError
           ? (error.code ??
             bookingErrorCode(path, error) ??
+            customerFeedbackErrorCode(path, error) ??
             providerErrorCode(path, error) ??
             adminErrorCode(path, error) ??
             notificationErrorCode(path, error))
@@ -1859,8 +2560,14 @@ export async function handleBff(
     const bodylessPatch =
       isAdminBodylessPatch(path, method) ||
       isNotificationBodylessPatch(path, method);
-    const optionalBodyPatch = isNotificationOptionalBodyPatch(path, method);
-    const strictInputRoute = isAdminPath(path) || isNotificationPath(path);
+    const optionalBodyPatch =
+      isNotificationOptionalBodyPatch(path, method) ||
+      isAdminOptionalBodyPatch(path, method);
+    const strictInputRoute =
+      isAdminPath(path) ||
+      isNotificationPath(path) ||
+      isCustomerFeedbackPath(path) ||
+      isProviderReviewPath(path);
     const body =
       method !== "GET"
         ? bodylessPatch
@@ -2107,6 +2814,60 @@ export async function handleBff(
       endpoint = "/" + path;
       fields = ["reason"];
     }
+    const bookingCreateReview = /^bookings\/([1-9]\d{0,18})\/reviews$/.exec(
+      path,
+    );
+    if (
+      bookingCreateReview &&
+      validBigIntId(bookingCreateReview[1]) &&
+      method === "POST"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/bookings/${bookingCreateReview[1]}/reviews`;
+      fields = ["rating", "comment"];
+    }
+    if (path === "reviews/mine" && method === "GET") {
+      assertNoQueryParams(request);
+      endpoint = "/reviews/mine";
+    }
+    const bookingCreateComplaint =
+      /^bookings\/([1-9]\d{0,18})\/complaints$/.exec(path);
+    if (
+      bookingCreateComplaint &&
+      validBigIntId(bookingCreateComplaint[1]) &&
+      method === "POST"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/bookings/${bookingCreateComplaint[1]}/complaints`;
+      fields = ["reason"];
+    }
+    if (path === "complaints/mine" && method === "GET") {
+      assertNoQueryParams(request);
+      endpoint = "/complaints/mine";
+    }
+    const myComplaintDetail = /^complaints\/mine\/([1-9]\d{0,18})$/.exec(path);
+    if (
+      myComplaintDetail &&
+      validBigIntId(myComplaintDetail[1]) &&
+      method === "GET"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/complaints/mine/${myComplaintDetail[1]}`;
+    }
+    if (path === "providers/me/reviews" && method === "GET") {
+      endpoint = `/providers/me/reviews${parseProviderReviewsQuery(request)}`;
+    }
+    const providerReviewRespond =
+      /^providers\/me\/reviews\/([1-9]\d{0,18})\/response$/.exec(path);
+    if (
+      providerReviewRespond &&
+      validBigIntId(providerReviewRespond[1]) &&
+      method === "POST"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/providers/me/reviews/${providerReviewRespond[1]}/response`;
+      fields = ["text"];
+    }
     if (path === "providers/me" && ["GET", "PATCH"].includes(method)) {
       endpoint = "/providers/me";
       fields = ["businessName", "address", "phone", "description"];
@@ -2352,6 +3113,57 @@ export async function handleBff(
       assertNoQueryParams(request);
       endpoint = `/admin/activity-logs/${adminActivityLogDetail[1]}`;
     }
+    if (path === "admin/reviews" && method === "GET") {
+      assertNoQueryParams(request);
+      endpoint = "/admin/reviews";
+    }
+    const adminReviewDetail = /^admin\/reviews\/([1-9]\d{0,18})$/.exec(path);
+    if (
+      adminReviewDetail &&
+      validBigIntId(adminReviewDetail[1]) &&
+      method === "GET"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/reviews/${adminReviewDetail[1]}`;
+    }
+    const adminReviewAction =
+      /^admin\/reviews\/([1-9]\d{0,18})\/(hide|restore)$/.exec(path);
+    if (
+      adminReviewAction &&
+      validBigIntId(adminReviewAction[1]) &&
+      method === "PATCH"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/reviews/${adminReviewAction[1]}/${adminReviewAction[2]}`;
+      fields = [];
+    }
+    if (path === "admin/complaints" && method === "GET") {
+      endpoint = `/admin/complaints${parseAdminStatusQuery(request, ADMIN_COMPLAINT_STATUSES)}`;
+    }
+    const adminComplaintDetail = /^admin\/complaints\/([1-9]\d{0,18})$/.exec(
+      path,
+    );
+    if (
+      adminComplaintDetail &&
+      validBigIntId(adminComplaintDetail[1]) &&
+      method === "GET"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/complaints/${adminComplaintDetail[1]}`;
+    }
+    const adminComplaintAction =
+      /^admin\/complaints\/([1-9]\d{0,18})\/(review|resolve|reject)$/.exec(
+        path,
+      );
+    if (
+      adminComplaintAction &&
+      validBigIntId(adminComplaintAction[1]) &&
+      method === "PATCH"
+    ) {
+      assertNoQueryParams(request);
+      endpoint = `/admin/complaints/${adminComplaintAction[1]}/${adminComplaintAction[2]}`;
+      fields = ["adminNote"];
+    }
     if (path === "auth/sessions" && method === "GET") endpoint = "/" + path;
     if (
       /^auth\/sessions\/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
@@ -2438,6 +3250,18 @@ export async function handleBff(
         adminMasterDataValidation.mode,
         body,
       );
+    }
+    if (body && bookingCreateReview && method === "POST") {
+      forwardBody = validateCreateReviewBody(body);
+    }
+    if (body && bookingCreateComplaint && method === "POST") {
+      forwardBody = validateCreateComplaintBody(body);
+    }
+    if (body && providerReviewRespond && method === "POST") {
+      forwardBody = validateProviderReviewResponseBody(body);
+    }
+    if (body && adminComplaintAction && method === "PATCH") {
+      forwardBody = validateAdminComplaintActionBody(body);
     }
     try {
       const result = await backend(

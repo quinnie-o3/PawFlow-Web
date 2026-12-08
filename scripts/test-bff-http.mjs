@@ -133,6 +133,304 @@ globalThis.fetch = async (url, init) => {
       userId: "42",
     });
   }
+  // Cluster 7B: 16 private Reviews & Complaints routes
+  if (endpoint.endsWith("/bookings/501/reviews") && init.method === "POST")
+    return Response.json(
+      {
+        id: "701",
+        bookingId: "501",
+        rating: 5,
+        comment: "Rất tốt",
+        providerResponse: null,
+        respondedBy: null,
+        respondedAt: null,
+        isVisible: true,
+        createdAt: "2026-12-07T08:00:00.000Z",
+        updatedAt: "2026-12-07T08:00:00.000Z",
+        internalLeak: "SECRET",
+      },
+      { status: 201 },
+    );
+  if (endpoint.endsWith("/reviews/mine"))
+    return Response.json([
+      {
+        id: "701",
+        bookingId: "501",
+        rating: 5,
+        comment: "Rất tốt",
+        providerResponse: null,
+        respondedBy: null,
+        respondedAt: null,
+        isVisible: true,
+        createdAt: "2026-12-07T08:00:00.000Z",
+        updatedAt: "2026-12-07T08:00:00.000Z",
+        internalLeak: "SECRET",
+      },
+      {
+        id: "702",
+        bookingId: "502",
+        rating: 4,
+        comment: "Sạch sẽ",
+        providerResponse: "Cảm ơn bạn rất nhiều",
+        respondedBy: "30",
+        respondedAt: "2026-12-07T09:15:00.000Z",
+        isVisible: true,
+        createdAt: "2026-12-07T08:15:00.000Z",
+        updatedAt: "2026-12-07T09:15:00.000Z",
+        internalLeak: "SECRET",
+      },
+    ]);
+  if (endpoint.endsWith("/bookings/501/complaints") && init.method === "POST")
+    return Response.json(
+      {
+        id: "801",
+        bookingId: "501",
+        createdBy: "42",
+        reason: "Trễ lịch",
+        status: "OPEN",
+        adminNote: null,
+        resolvedBy: null,
+        resolvedAt: null,
+        createdAt: "2026-12-07T09:00:00.000Z",
+        updatedAt: "2026-12-07T09:00:00.000Z",
+        internalLeak: "SECRET",
+      },
+      { status: 201 },
+    );
+  if (endpoint.endsWith("/complaints/mine/801"))
+    return Response.json({
+      id: "801",
+      bookingId: "501",
+      createdBy: "42",
+      reason: "Trễ lịch",
+      status: "OPEN",
+      adminNote: null,
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: "2026-12-07T09:00:00.000Z",
+      updatedAt: "2026-12-07T09:00:00.000Z",
+      internalLeak: "SECRET",
+    });
+  if (endpoint.endsWith("/complaints/mine/802"))
+    return Response.json({
+      id: "802",
+      bookingId: "502",
+      createdBy: "42",
+      reason: "Phản ánh cũ",
+      status: "RESOLVED",
+      adminNote: "Đã giải quyết ổn thỏa",
+      resolvedBy: "1",
+      resolvedAt: "2026-12-07T10:30:00.000Z",
+      createdAt: "2026-12-07T09:00:00.000Z",
+      updatedAt: "2026-12-07T10:30:00.000Z",
+      internalLeak: "SECRET",
+    });
+  if (endpoint.endsWith("/complaints/mine"))
+    return Response.json([
+      {
+        id: "801",
+        bookingId: "501",
+        createdBy: "42",
+        reason: "Trễ lịch",
+        status: "OPEN",
+        adminNote: null,
+        resolvedBy: null,
+        resolvedAt: null,
+        createdAt: "2026-12-07T09:00:00.000Z",
+        updatedAt: "2026-12-07T09:00:00.000Z",
+        internalLeak: "SECRET",
+      },
+      {
+        id: "802",
+        bookingId: "502",
+        createdBy: "42",
+        reason: "Phản ánh cũ",
+        status: "RESOLVED",
+        adminNote: "Đã giải quyết ổn thỏa",
+        resolvedBy: "1",
+        resolvedAt: "2026-12-07T10:30:00.000Z",
+        createdAt: "2026-12-07T09:00:00.000Z",
+        updatedAt: "2026-12-07T10:30:00.000Z",
+        internalLeak: "SECRET",
+      },
+    ]);
+  if (endpoint.endsWith("/providers/me/reviews/701/response") && init.method === "POST")
+    return Response.json(
+      {
+        id: "701",
+        bookingId: "501",
+        rating: 5,
+        comment: "Rất tốt",
+        isVisible: true,
+        createdAt: "2026-12-07T08:00:00.000Z",
+        updatedAt: "2026-12-07T09:00:00.000Z",
+        customer: { id: "42", fullName: "Khách A", email: "pii@leak.test" },
+        booking: {
+          id: "501",
+          service: { id: "10", name: "Tắm spa" },
+          slot: { id: "20", slotDate: "2026-12-07", startTime: "09:00:00", endTime: "10:00:00" },
+        },
+        response: {
+          text: "Cảm ơn bạn",
+          respondedAt: "2026-12-07T09:00:00.000Z",
+          respondedBy: { id: "30", fullName: "Owner" },
+        },
+      },
+      { status: 201 },
+    );
+  if (endpoint.endsWith("/providers/me/reviews"))
+    return Response.json({
+      items: [
+        {
+          id: "701",
+          bookingId: "501",
+          rating: 5,
+          comment: "Rất tốt",
+          isVisible: true,
+          createdAt: "2026-12-07T08:00:00.000Z",
+          updatedAt: "2026-12-07T08:00:00.000Z",
+          customer: { id: "42", fullName: "Khách A", phone: "0900000000" },
+          booking: {
+            id: "501",
+            service: { id: "10", name: "Tắm spa" },
+            slot: { id: "20", slotDate: "2026-12-07", startTime: "09:00:00", endTime: "10:00:00" },
+          },
+          response: null,
+        },
+      ],
+      meta: { page: 1, limit: 10, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+      query: { maxId: "701", rating: null, visibility: "all", responded: "all", sort: "newest" },
+    });
+  if (endpoint.endsWith("/admin/reviews/701/hide"))
+    return Response.json({
+      id: "701",
+      bookingId: "501",
+      rating: 5,
+      comment: "Rất tốt",
+      providerResponse: null,
+      respondedBy: null,
+      respondedAt: null,
+      isVisible: false,
+      createdAt: "2026-12-07T08:00:00.000Z",
+      updatedAt: "2026-12-07T09:00:00.000Z",
+      booking: { id: "501", customerId: "42", providerId: "7", serviceId: "10", status: "COMPLETED" },
+      internalLeak: "SECRET",
+    });
+  if (endpoint.endsWith("/admin/reviews/701/restore"))
+    return Response.json({
+      id: "701",
+      bookingId: "501",
+      rating: 5,
+      comment: "Rất tốt",
+      providerResponse: null,
+      respondedBy: null,
+      respondedAt: null,
+      isVisible: true,
+      createdAt: "2026-12-07T08:00:00.000Z",
+      updatedAt: "2026-12-07T09:05:00.000Z",
+      booking: { id: "501", customerId: "42", providerId: "7", serviceId: "10", status: "COMPLETED" },
+    });
+  if (endpoint.endsWith("/admin/reviews/701"))
+    return Response.json({
+      id: "701",
+      bookingId: "501",
+      rating: 5,
+      comment: "Rất tốt",
+      providerResponse: null,
+      respondedBy: null,
+      respondedAt: null,
+      isVisible: true,
+      createdAt: "2026-12-07T08:00:00.000Z",
+      updatedAt: "2026-12-07T08:00:00.000Z",
+      booking: { id: "501", customerId: "42", providerId: "7", serviceId: "10", status: "COMPLETED" },
+      internalLeak: "SECRET",
+    });
+  if (endpoint.endsWith("/admin/reviews"))
+    return Response.json([
+      {
+        id: "701",
+        bookingId: "501",
+        rating: 5,
+        comment: "Rất tốt",
+        providerResponse: null,
+        respondedBy: null,
+        respondedAt: null,
+        isVisible: true,
+        createdAt: "2026-12-07T08:00:00.000Z",
+        updatedAt: "2026-12-07T08:00:00.000Z",
+        booking: { id: "501", customerId: "42", providerId: "7", serviceId: "10", status: "COMPLETED" },
+        internalLeak: "SECRET",
+      },
+    ]);
+  if (endpoint.endsWith("/admin/complaints/801/review"))
+    return Response.json({
+      id: "801",
+      bookingId: "501",
+      createdBy: "42",
+      reason: "Trễ lịch",
+      status: "IN_REVIEW",
+      adminNote: "Đang kiểm tra",
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: "2026-12-07T09:00:00.000Z",
+      updatedAt: "2026-12-07T09:10:00.000Z",
+    });
+  if (endpoint.endsWith("/admin/complaints/801/resolve"))
+    return Response.json({
+      id: "801",
+      bookingId: "501",
+      createdBy: "42",
+      reason: "Trễ lịch",
+      status: "RESOLVED",
+      adminNote: "Đã xử lý",
+      resolvedBy: "1",
+      resolvedAt: "2026-12-07T10:00:00.000Z",
+      createdAt: "2026-12-07T09:00:00.000Z",
+      updatedAt: "2026-12-07T10:00:00.000Z",
+    });
+  if (endpoint.endsWith("/admin/complaints/801/reject"))
+    return Response.json({
+      id: "801",
+      bookingId: "501",
+      createdBy: "42",
+      reason: "Trễ lịch",
+      status: "REJECTED",
+      adminNote: null,
+      resolvedBy: "1",
+      resolvedAt: "2026-12-07T10:00:00.000Z",
+      createdAt: "2026-12-07T09:00:00.000Z",
+      updatedAt: "2026-12-07T10:00:00.000Z",
+    });
+  if (endpoint.endsWith("/admin/complaints/801"))
+    return Response.json({
+      id: "801",
+      bookingId: "501",
+      createdBy: "42",
+      reason: "Trễ lịch",
+      status: "OPEN",
+      adminNote: null,
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: "2026-12-07T09:00:00.000Z",
+      updatedAt: "2026-12-07T09:00:00.000Z",
+      internalLeak: "SECRET",
+    });
+  if (endpoint.endsWith("/admin/complaints"))
+    return Response.json([
+      {
+        id: "801",
+        bookingId: "501",
+        createdBy: "42",
+        reason: "Trễ lịch",
+        status: "OPEN",
+        adminNote: null,
+        resolvedBy: null,
+        resolvedAt: null,
+        createdAt: "2026-12-07T09:00:00.000Z",
+        updatedAt: "2026-12-07T09:00:00.000Z",
+        internalLeak: "SECRET",
+      },
+    ]);
   if (endpoint.endsWith("/auth/logout"))
     return new Response(null, { status: 204 });
   throw new Error("Unexpected upstream operation");
@@ -348,6 +646,180 @@ try {
   );
   console.log(
     "PASS 7 notification & preference BFF routes enforce validation, CSRF and projection",
+  );
+  // Cluster 7B: 16 private Reviews & Complaints BFF policy checks + Role Data Minimization
+  const c7bPostReview = await request("bookings/501/reviews", "POST", { rating: 5, comment: "Rất tốt" });
+  assert.equal(c7bPostReview.status, 201);
+  assert.match(c7bPostReview.headers.get("cache-control"), /no-store/);
+  assert.equal(c7bPostReview.headers.get("vary"), "Cookie");
+  const c7bPostReviewText = await c7bPostReview.text();
+  assert(!c7bPostReviewText.includes("SECRET"));
+  const c7bPostReviewJson = JSON.parse(c7bPostReviewText);
+  assert.equal("respondedBy" in c7bPostReviewJson, false);
+  assert.equal((await request("bookings/501/reviews", "POST", { rating: 6 })).status, 400);
+  assert.equal((await request("bookings/501/reviews", "POST", { rating: 5 }, { origin: "https://evil.example" })).status, 403);
+
+  const c7bMyReviews = await request("reviews/mine", "GET");
+  assert.equal(c7bMyReviews.status, 200);
+  const c7bMyReviewsText = await c7bMyReviews.text();
+  assert(!c7bMyReviewsText.includes("SECRET"));
+  const c7bMyReviewsJson = JSON.parse(c7bMyReviewsText);
+  assert.equal(c7bMyReviewsJson.length, 2);
+  for (const revItem of c7bMyReviewsJson) {
+    assert.equal("respondedBy" in revItem, false);
+  }
+  assert.equal(c7bMyReviewsJson[1].providerResponse, "Cảm ơn bạn rất nhiều");
+  assert.equal(c7bMyReviewsJson[1].respondedAt, "2026-12-07T09:15:00.000Z");
+
+  const c7bPostComplaint = await request("bookings/501/complaints", "POST", { reason: "Trễ lịch" });
+  assert.equal(c7bPostComplaint.status, 201);
+  const c7bPostComplaintText = await c7bPostComplaint.text();
+  assert(!c7bPostComplaintText.includes("SECRET"));
+  const c7bPostComplaintJson = JSON.parse(c7bPostComplaintText);
+  assert.equal("createdBy" in c7bPostComplaintJson, false);
+  assert.equal("resolvedBy" in c7bPostComplaintJson, false);
+  assert.equal((await request("bookings/501/complaints", "POST", { reason: "   " })).status, 400);
+
+  const c7bMyComplaints = await request("complaints/mine", "GET");
+  assert.equal(c7bMyComplaints.status, 200);
+  const c7bMyComplaintsText = await c7bMyComplaints.text();
+  assert(!c7bMyComplaintsText.includes("SECRET"));
+  const c7bMyComplaintsJson = JSON.parse(c7bMyComplaintsText);
+  assert.equal(c7bMyComplaintsJson.length, 2);
+  for (const compItem of c7bMyComplaintsJson) {
+    assert.equal("createdBy" in compItem, false);
+    assert.equal("resolvedBy" in compItem, false);
+  }
+  assert.equal(c7bMyComplaintsJson[1].status, "RESOLVED");
+  assert.equal(c7bMyComplaintsJson[1].adminNote, "Đã giải quyết ổn thỏa");
+  assert.equal(c7bMyComplaintsJson[1].resolvedAt, "2026-12-07T10:30:00.000Z");
+
+  const c7bMyComplaintDetail = await request("complaints/mine/801", "GET");
+  assert.equal(c7bMyComplaintDetail.status, 200);
+  const c7bMyComplaintDetailJson = JSON.parse(await c7bMyComplaintDetail.text());
+  assert.equal("createdBy" in c7bMyComplaintDetailJson, false);
+  assert.equal("resolvedBy" in c7bMyComplaintDetailJson, false);
+
+  const c7bMyComplaintResolvedDetail = await request("complaints/mine/802", "GET");
+  assert.equal(c7bMyComplaintResolvedDetail.status, 200);
+  const c7bMyComplaintResolvedJson = JSON.parse(await c7bMyComplaintResolvedDetail.text());
+  assert.equal("createdBy" in c7bMyComplaintResolvedJson, false);
+  assert.equal("resolvedBy" in c7bMyComplaintResolvedJson, false);
+  assert.equal(c7bMyComplaintResolvedJson.status, "RESOLVED");
+  assert.equal(c7bMyComplaintResolvedJson.adminNote, "Đã giải quyết ổn thỏa");
+
+  const c7bProvReviews = await handleBff(
+    new Request("https://app.example/api/bff/providers/me/reviews?page=1&limit=10&visibility=all&responded=all&sort=newest", {
+      method: "GET",
+      headers: { cookie, "x-bff-generation": generation },
+    }),
+    "providers/me/reviews",
+  );
+  assert.equal(c7bProvReviews.status, 200);
+  assert(!(await c7bProvReviews.text()).includes("0900000000"));
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/providers/me/reviews?rating=9", {
+          method: "GET",
+          headers: { cookie, "x-bff-generation": generation },
+        }),
+        "providers/me/reviews",
+      )
+    ).status,
+    400,
+  );
+
+  const c7bProvRespond = await request("providers/me/reviews/701/response", "POST", { text: "Cảm ơn bạn" });
+  assert.equal(c7bProvRespond.status, 201);
+  assert(!(await c7bProvRespond.text()).includes("pii@leak.test"));
+  assert.equal((await request("providers/me/reviews/701/response", "POST", { text: "🐾".repeat(1001) })).status, 400);
+
+  const c7bAdminReviews = await request("admin/reviews", "GET");
+  assert.equal(c7bAdminReviews.status, 200);
+  assert(!(await c7bAdminReviews.text()).includes("SECRET"));
+
+  const c7bAdminReviewDetail = await request("admin/reviews/701", "GET");
+  assert.equal(c7bAdminReviewDetail.status, 200);
+  assert(!(await c7bAdminReviewDetail.text()).includes("SECRET"));
+
+  const c7bAdminHide = await handleBff(
+    new Request("https://app.example/api/bff/admin/reviews/701/hide", {
+      method: "PATCH",
+      headers: { origin: "https://app.example", "sec-fetch-site": "same-origin", cookie, "x-bff-generation": generation },
+    }),
+    "admin/reviews/701/hide",
+  );
+  assert.equal(c7bAdminHide.status, 200);
+  assert.equal((await c7bAdminHide.json()).isVisible, false);
+  assert.equal((await request("admin/reviews/701/hide", "PATCH", { extra: 1 })).status, 400);
+
+  const c7bAdminRestore = await request("admin/reviews/701/restore", "PATCH", {});
+  assert.equal(c7bAdminRestore.status, 200);
+  assert.equal((await c7bAdminRestore.json()).isVisible, true);
+
+  const c7bAdminComplaints = await handleBff(
+    new Request("https://app.example/api/bff/admin/complaints?status=OPEN", {
+      method: "GET",
+      headers: { cookie, "x-bff-generation": generation },
+    }),
+    "admin/complaints",
+  );
+  assert.equal(c7bAdminComplaints.status, 200);
+  const c7bAdminComplaintsText = await c7bAdminComplaints.text();
+  assert(!c7bAdminComplaintsText.includes("SECRET"));
+  const c7bAdminComplaintsJson = JSON.parse(c7bAdminComplaintsText);
+  assert.equal("createdBy" in c7bAdminComplaintsJson[0], true);
+  assert.equal("resolvedBy" in c7bAdminComplaintsJson[0], true);
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/admin/complaints?status=INVALID", {
+          method: "GET",
+          headers: { cookie, "x-bff-generation": generation },
+        }),
+        "admin/complaints",
+      )
+    ).status,
+    400,
+  );
+
+  const c7bAdminComplaintDetail = await request("admin/complaints/801", "GET");
+  assert.equal(c7bAdminComplaintDetail.status, 200);
+  const c7bAdminComplaintDetailText = await c7bAdminComplaintDetail.text();
+  assert(!c7bAdminComplaintDetailText.includes("SECRET"));
+  const c7bAdminComplaintDetailJson = JSON.parse(c7bAdminComplaintDetailText);
+  assert.equal("createdBy" in c7bAdminComplaintDetailJson, true);
+  assert.equal("resolvedBy" in c7bAdminComplaintDetailJson, true);
+
+  const c7bAdminReviewComp = await request("admin/complaints/801/review", "PATCH", { adminNote: "Đang kiểm tra" });
+  assert.equal(c7bAdminReviewComp.status, 200);
+  const c7bAdminReviewCompJson = await c7bAdminReviewComp.json();
+  assert.equal("createdBy" in c7bAdminReviewCompJson, true);
+  assert.equal("resolvedBy" in c7bAdminReviewCompJson, true);
+
+  const c7bAdminResolveComp = await request("admin/complaints/801/resolve", "PATCH", { adminNote: "Đã xử lý" });
+  assert.equal(c7bAdminResolveComp.status, 200);
+  const c7bAdminResolveCompJson = await c7bAdminResolveComp.json();
+  assert.equal("createdBy" in c7bAdminResolveCompJson, true);
+  assert.equal("resolvedBy" in c7bAdminResolveCompJson, true);
+  assert.equal(c7bAdminResolveCompJson.resolvedBy, "1");
+
+  const c7bAdminRejectComp = await handleBff(
+    new Request("https://app.example/api/bff/admin/complaints/801/reject", {
+      method: "PATCH",
+      headers: { origin: "https://app.example", "sec-fetch-site": "same-origin", cookie, "x-bff-generation": generation },
+    }),
+    "admin/complaints/801/reject",
+  );
+  assert.equal(c7bAdminRejectComp.status, 200);
+  const c7bAdminRejectCompJson = await c7bAdminRejectComp.json();
+  assert.equal("createdBy" in c7bAdminRejectCompJson, true);
+  assert.equal("resolvedBy" in c7bAdminRejectCompJson, true);
+  assert.equal(c7bAdminRejectCompJson.resolvedBy, "1");
+  assert.equal((await request("admin/complaints/801/resolve", "PATCH", { adminNote: "bad\u0000" })).status, 400);
+  console.log(
+    "PASS 16 Cluster 7B reviews & complaints BFF routes enforce validation, CSRF, no-store and projection",
   );
   mode = "reject";
   const before = calls.length;

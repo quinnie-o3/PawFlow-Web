@@ -6,6 +6,7 @@ export type Category = { id: string; name: string; description: string | null };
 export type Provider = { id: string; businessName: string; address: string; description: string | null; ratingAvg: string; ratingCount: number; serviceCount: number; minPrice: string | null; maxPrice: string | null };
 export type Service = { id: string; name: string; description: string | null; price: string; durationMinutes: number; category: Category; provider: Omit<Provider, "serviceCount" | "minPrice" | "maxPrice"> };
 export type Slot = { id: string; slotDate: string; startTime: string; endTime: string; capacity: number; bookedCount: number; service: Omit<Service, "provider">; provider: Service["provider"] };
+export type PublicReview = { id: string; rating: number; comment: string | null; providerResponse: string | null; respondedAt: string | null; createdAt: string };
 export type Meta = { page: number; limit: number; totalItems: number; totalPages: number; hasNextPage: boolean; hasPreviousPage: boolean };
 export type Page<T> = { items: T[]; meta: Meta; query: Record<string, string | number | null> };
 const object = (v: unknown): Record<string, unknown> => { if (!v || typeof v !== "object" || Array.isArray(v)) throw Error(); return v as Record<string, unknown>; };
@@ -15,6 +16,30 @@ const integer = (v: unknown, min = 0): number => { if (typeof v !== "number" || 
 const id = (v: unknown) => { if (!validId(v)) throw Error(); return v; };
 const numeric = (v: unknown) => { const s = string(v); if (!/^\d{1,10}\.\d{2}$/.test(s)) throw Error(); return s; };
 const rating = (v: unknown) => { const s = numeric(v); if (Number(s) > 5) throw Error(); return s; };
+const timestamp = (v: unknown) => { const s = string(v); if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(s) || !Number.isFinite(Date.parse(s))) throw Error(); return s; };
+export function decodePublicReview(v: unknown): PublicReview {
+  const o = object(v);
+  const reviewRating = integer(o.rating, 1);
+  if (reviewRating > 5) throw Error();
+  const providerResponse = nullable(o.providerResponse);
+  const respondedAt = o.respondedAt === null ? null : timestamp(o.respondedAt);
+  if ((providerResponse === null) !== (respondedAt === null)) throw Error();
+  if (providerResponse !== null && providerResponse.trim().length === 0) throw Error();
+  return {
+    id: id(o.id),
+    rating: reviewRating,
+    comment: nullable(o.comment),
+    providerResponse,
+    respondedAt,
+    createdAt: timestamp(o.createdAt),
+  };
+}
+export function decodePublicReviews(v: unknown): PublicReview[] {
+  if (!Array.isArray(v)) throw Error();
+  const items = v.map(decodePublicReview);
+  if (new Set(items.map(item => item.id)).size !== items.length) throw Error();
+  return items;
+}
 export function decodeCategory(v: unknown): Category { const o = object(v); return { id: id(o.id), name: string(o.name), description: nullable(o.description) }; }
 function business(v: unknown): Service["provider"] { const o = object(v); return { id: id(o.id), businessName: string(o.businessName), address: string(o.address), description: nullable(o.description), ratingAvg: rating(o.ratingAvg), ratingCount: integer(o.ratingCount) }; }
 export function decodeProvider(v: unknown): Provider {
@@ -49,7 +74,9 @@ const searchEcho = ["q", "categoryId", "minPrice", "maxPrice", "minRating", "loc
 export function createPublicApi(config: Parameters<typeof createApiClient>[0] = {}) {
   async function get<T>(path: string, decode: (v: unknown) => T, signal: AbortSignal) {
     const pathname = path.split("?")[0], last = pathname.split("/").at(-1);
-    if (pathname !== "/service-categories" && (!/^\/(providers|services|availability)\/public\/[^/]+$/.test(pathname) || (last !== "search" && !validId(last)))) throw new ApiError("http", 400);
+    const isPublicCatalogPath = /^\/(providers|services|availability)\/public\/[^/]+$/.test(pathname) && (last === "search" || validId(last));
+    const isPublicReviewsPath = /^\/reviews\/provider\/[^/]+$/.test(pathname) && validId(last);
+    if (pathname !== "/service-categories" && !isPublicCatalogPath && !isPublicReviewsPath) throw new ApiError("http", 400);
     let retryAfter: number | null = null;
     const client = createApiClient({ ...config, fetchImpl: async (url, init) => {
       const response = await (config.fetchImpl ?? fetch)(url, init), raw = response.headers.get("Retry-After")?.trim();
@@ -75,5 +102,6 @@ export function createPublicApi(config: Parameters<typeof createApiClient>[0] = 
     services: (providerId: string, page: number, signal: AbortSignal) => { const wire = new URLSearchParams({ providerId, page: String(page), limit: "20", sort: "newest" }); return get("/services/public/search?" + wire, v => { const p = decodePage(v, decodeService, wire, [...searchEcho, "providerId"]); if (p.items.some(s => s.provider.id !== providerId)) throw Error(); return p; }, signal); },
     service: (providerId: string, serviceId: string, signal: AbortSignal) => get("/services/public/" + serviceId, v => { const s = decodeService(v); if (s.id !== serviceId || s.provider.id !== providerId) throw Error(); return s; }, signal),
     slots: (providerId: string, serviceId: string, page: number, signal: AbortSignal) => { const wire = new URLSearchParams({ providerId, serviceId, page: String(page), limit: "20" }); return get("/availability/public/search?" + wire, v => { const p = decodePage(v, decodeSlot, wire, ["providerId", "serviceId", "date", "fromDate", "toDate"]); if (p.items.some(s => s.provider.id !== providerId || s.service.id !== serviceId)) throw Error(); return p; }, signal); },
+    providerReviews: (providerId: string, signal: AbortSignal) => get("/reviews/provider/" + providerId, decodePublicReviews, signal),
   };
 }

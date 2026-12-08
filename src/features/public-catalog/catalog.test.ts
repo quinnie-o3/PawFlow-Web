@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../lib/api/errors";
-import { createPublicApi, decodePage, decodeProvider, decodeService, decodeSlot } from "./api";
+import { createPublicApi, decodePage, decodeProvider, decodePublicReview, decodePublicReviews, decodeService, decodeSlot } from "./api";
 import { parseSearch, serializeSearch, searchWire, initialQuery, keywordValid, validId, exclusivePrice, pageWindow, publicDetailHref, publicReturnTo } from "./query";
 import { publicCache, publicKey, PublicRequest, PublicTimeout } from "./resource";
 
@@ -124,4 +124,54 @@ test("HTTP errors and malformed successful responses do not cache or auto-retry"
     await assert.rejects(owner.run(cache, key, signal => api.provider("1", signal), () => true), e => e instanceof ApiError && (scenario.status === 200 ? e.kind === "invalid-response" : e.status === scenario.status));
     assert.equal(calls, 1); assert.equal(cache.read(key), undefined);
   }
+});
+
+test("public providerReviews omits credentials, validates providerResponse/respondedAt consistency, and rejects traversal IDs", async () => {
+  const validReview = {
+    id: "9007199254740993",
+    rating: 5,
+    comment: "Dịch vụ rất tốt",
+    providerResponse: "Cảm ơn quý khách",
+    respondedAt: "2026-12-07T10:00:00.000Z",
+    createdAt: "2026-12-07T08:00:00.000Z",
+  };
+  assert.deepEqual(decodePublicReview(validReview), validReview);
+  assert.equal(decodePublicReviews([validReview]).length, 1);
+  assert.equal(
+    decodePublicReview({ ...validReview, comment: null, providerResponse: null, respondedAt: null }).providerResponse,
+    null,
+  );
+
+  // Inconsistent response / timestamp or bad rating / duplicate IDs rejected
+  assert.throws(() => decodePublicReview({ ...validReview, respondedAt: null }));
+  assert.throws(() => decodePublicReview({ ...validReview, providerResponse: null }));
+  assert.throws(() => decodePublicReview({ ...validReview, rating: 6 }));
+  assert.throws(() => decodePublicReview({ ...validReview, rating: 0 }));
+  assert.throws(() => decodePublicReview({ ...validReview, createdAt: "not-a-date" }));
+  assert.throws(() => decodePublicReviews([validReview, validReview]));
+
+  const requested: Array<{ url: string; credentials: RequestCredentials | undefined }> = [];
+  const api = createPublicApi({
+    apiUrl: "https://api.test/api",
+    fetchImpl: async (url, init) => {
+      requested.push({ url, credentials: init.credentials });
+      assert.equal(init.credentials, "omit");
+      assert.equal(
+        Object.keys(init.headers ?? {}).some((k) => k.toLowerCase() === "authorization"),
+        false,
+      );
+      return new Response(JSON.stringify([validReview]), { status: 200 });
+    },
+  });
+
+  const rows = await api.providerReviews(provider.id, new AbortController().signal);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, validReview.id);
+  assert.equal(requested[0].url, `https://api.test/api/reviews/provider/${provider.id}`);
+
+  await assert.rejects(
+    api.providerReviews("../admin/reviews", new AbortController().signal),
+    (e) => e instanceof ApiError && e.status === 400,
+  );
+  assert.equal(requested.length, 1);
 });

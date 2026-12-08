@@ -2,18 +2,126 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
-import { vi } from "@/lib/locale";
-import { formatDuration, formatPrice, formatDateOnly } from "../../customer-catalog/catalogLogic";
+import { formatMessage, vi } from "@/lib/locale";
+import { formatDuration, formatPrice, formatDateOnly, TIME_ZONE } from "../../customer-catalog/catalogLogic";
 import CatalogImage from "../../customer-catalog/components/CatalogImage";
 import DiscoveryHero from "../../discovery-shell/components/DiscoveryHero";
 import { usePublicCatalog } from "../../public-catalog/PublicCatalogProvider";
 import { usePublicResource } from "../../public-catalog/usePublicResource";
 import { Pagination, PublicError, SourceNotice } from "../../public-catalog/Feedback";
 import { publicDetailHref, publicReturnTo, validId } from "../../public-catalog/query";
-import type { Page, Service, Slot } from "../../public-catalog/api";
+import type { Page, PublicReview, Service, Slot } from "../../public-catalog/api";
 import LiveBookingPanel from "../../customer-booking/components/LiveBookingPanel";
 import shell from "../../discovery-shell/shell.module.css";
 import styles from "../detail.module.css";
+
+function formatVietnamTimestamp(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(ms);
+}
+
+function PublicReviews({
+  ratingAvg,
+  ratingCount,
+  state,
+  onRetry,
+}: {
+  ratingAvg: string;
+  ratingCount: number;
+  state: ReturnType<typeof usePublicResource<PublicReview[]>>["state"];
+  onRetry: () => void;
+}) {
+  const t = vi.publicCatalog;
+  const r = t.reviewsSection;
+  return (
+    <section
+      id="reviews"
+      className={styles.reviewsSection}
+      aria-labelledby="reviews-title"
+      aria-busy={state.status === "loading"}
+    >
+      <div className={styles.reviewsHeading}>
+        <div>
+          <h2 id="reviews-title">{r.title}</h2>
+          <p>{r.subtitle}</p>
+        </div>
+        <p className={styles.reviewsSummary}>
+          {ratingCount > 0
+            ? `${ratingAvg} / 5 · ${ratingCount} ${t.reviews}`
+            : vi.discovery.catalog.noReviews}
+        </p>
+      </div>
+      {state.status === "loading" && <p role="status">{r.loading}</p>}
+      {state.status === "error" && <PublicError {...state} onRetry={onRetry} />}
+      {state.status === "ready" && (
+        <>
+          {state.data.length === 0 ? (
+            <p role="status">{r.empty}</p>
+          ) : (
+            <ul className={styles.reviewList}>
+              {state.data.map((review) => (
+                <li
+                  key={review.id}
+                  className={styles.reviewItem}
+                  data-review-id={review.id}
+                >
+                  <div className={styles.reviewHeader}>
+                    <span
+                      className={styles.reviewStars}
+                      aria-label={formatMessage(r.ratingLabel, {
+                        rating: review.rating,
+                      })}
+                    >
+                      {"★".repeat(review.rating)}
+                      {"☆".repeat(5 - review.rating)}{" "}
+                      <strong>
+                        {formatMessage(r.ratingText, { rating: review.rating })}
+                      </strong>
+                    </span>
+                    <time
+                      dateTime={review.createdAt}
+                      className={styles.reviewDate}
+                    >
+                      {formatMessage(r.submittedAt, {
+                        time: `${formatVietnamTimestamp(review.createdAt)} · ${TIME_ZONE}`,
+                      })}
+                    </time>
+                  </div>
+                  <p className={styles.reviewComment}>
+                    {review.comment ?? r.noComment}
+                  </p>
+                  {review.providerResponse !== null &&
+                    review.respondedAt !== null && (
+                      <div className={styles.providerReply}>
+                        <div className={styles.providerReplyHeader}>
+                          <strong>{r.providerResponseTitle}</strong>
+                          <time dateTime={review.respondedAt}>
+                            {formatMessage(r.respondedAt, {
+                              time: `${formatVietnamTimestamp(review.respondedAt)} · ${TIME_ZONE}`,
+                            })}
+                          </time>
+                        </div>
+                        <p>{review.providerResponse}</p>
+                      </div>
+                    )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 function PublicAvailability({
   service,
@@ -82,6 +190,8 @@ export default function PublicProviderDetail({ providerId }: { providerId: strin
     [api, selectedProviderId, selectedServiceId, slotPage],
   );
   const availability = usePublicResource("availability", availabilityWire, availabilityLoader, 0);
+  const reviewsLoader = useCallback((signal: AbortSignal) => api.providerReviews(providerId, signal), [api, providerId]);
+  const reviews = usePublicResource("provider-reviews", valid && provider.state.status === "ready" ? providerId : null, reviewsLoader, 0);
   const refreshAvailability = () => {
     setAvailabilityRevision(n => n + 1);
     availability.retry();
@@ -117,6 +227,12 @@ export default function PublicProviderDetail({ providerId }: { providerId: strin
           availabilityState={availability.state}
           availabilityRevision={availabilityRevision}
           onRefreshAvailability={refreshAvailability}
+        />
+        <PublicReviews
+          ratingAvg={provider.state.data.ratingAvg}
+          ratingCount={provider.state.data.ratingCount}
+          state={reviews.state}
+          onRetry={reviews.retry}
         />
       </>}
     </div>

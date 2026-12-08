@@ -14,6 +14,8 @@ const tests = [
   "features/admin-providers/adminProviders.test.tsx",
   "features/admin-users/adminUsers.test.tsx",
   "features/admin-categories/adminCategories.test.tsx",
+  "features/admin-reviews/adminReviews.test.tsx",
+  "features/admin-complaints/adminComplaints.test.tsx",
   "features/admin-activity-logs/adminActivityLogs.test.tsx",
   "features/staff-bookings/liveApi.test.ts",
   "features/staff-bookings/staffBookingLogic.test.ts",
