@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AuthInput from "@/components/auth/AuthInput";
+import { getAccountMenuLinks } from "@/components/AccountMenu";
 import { FieldError, FormFeedback } from "@/components/ui/Feedback";
 import AdminLiveDialog from "@/features/admin-workspace/components/AdminLiveDialog";
 import DashboardDialog from "@/features/provider-dashboard/components/DashboardDialog";
@@ -414,5 +415,16 @@ describe("FE-038 Shell Landmarks, Skip-Links, Live Regions, and Popovers", () =>
       assert.match(src, /<AccountMenu\b/, `${headerPath} must mount AccountMenu`);
       assert.ok(!/VI\s*\/\s*EN/.test(src), `${headerPath} must not render disabled VI / EN button`);
     }
+
+    const ownerLinks = getAccountMenuLinks("PROVIDER_OWNER");
+    assert.equal(ownerLinks.length, 5);
+    assert.ok(
+      ownerLinks.some(
+        (item) =>
+          item.key === "providerReviews" &&
+          item.href === "/dashboard/reviews" &&
+          item.label === "Đánh giá khách hàng",
+      ),
+    );
   });
 });

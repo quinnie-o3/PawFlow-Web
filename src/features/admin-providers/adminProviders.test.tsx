@@ -22,6 +22,7 @@ import {
   filterAdminProviders,
   formatAdminProviderRating,
   getAdminProviderActions,
+  parseAdminProviderStatusFilter,
   type AdminProviderPendingEntry,
   type AdminProvidersControllerApi,
 } from "./adminProvidersLogic";
@@ -880,5 +881,35 @@ describe("Admin Providers (/admin/providers) logic, R1/R2 lifecycle & SSR", () =
       rejectedHtml.includes(vi.admin.providers.live.actions.rejectedReadOnly),
       true,
     );
+  });
+
+  it("parses ?status= query values and honors initialStatusFilter on initial controller load", async () => {
+    assert.equal(parseAdminProviderStatusFilter("PENDING"), "PENDING");
+    assert.equal(parseAdminProviderStatusFilter("APPROVED"), "APPROVED");
+    assert.equal(parseAdminProviderStatusFilter("INVALID"), "all");
+    assert.equal(parseAdminProviderStatusFilter(null), "all");
+
+    const queries: Array<AdminProviderApprovalStatus | undefined> = [];
+    const controller = createAdminProvidersController({
+      api: {
+        listAdminProviders: async (query) => {
+          queries.push(query?.status);
+          return [makeProvider("701", "PENDING")];
+        },
+        getAdminProvider: async () => makeProvider("701", "PENDING"),
+        approveAdminProvider: async () => makeProvider("701", "APPROVED"),
+        rejectAdminProvider: async () => makeProvider("701", "REJECTED"),
+        suspendAdminProvider: async () => makeProvider("701", "SUSPENDED"),
+        reactivateAdminProvider: async () => makeProvider("701", "APPROVED"),
+      },
+      runBootstrap: async () => null,
+      initialStatusFilter: "PENDING",
+    });
+
+    assert.equal(controller.getSnapshot().statusFilter, "PENDING");
+    controller.syncBoundary(ADMIN_SESSION);
+    await whenController(controller, (s) => s.listState.status === "ready");
+    assert.deepEqual(queries, ["PENDING"]);
+    assert.equal(controller.getSnapshot().statusFilter, "PENDING");
   });
 });

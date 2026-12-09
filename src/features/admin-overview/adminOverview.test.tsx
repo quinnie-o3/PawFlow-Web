@@ -10,6 +10,7 @@ import {
   type AdminStatistics,
 } from "../admin-workspace/liveApi";
 import {
+  ADMIN_OVERVIEW_QUEUE_LINKS,
   buildAdminOverviewMetrics,
   createAdminOverviewController,
   type AdminOverviewControllerApi,
@@ -270,6 +271,8 @@ describe("Admin Overview (/admin) controller & SSR view", () => {
       true,
     );
     assert.equal(readyHtml.includes("Dữ liệu mô phỏng"), false);
+    assert.equal(ADMIN_OVERVIEW_QUEUE_LINKS[0].href, "/admin/providers?status=PENDING");
+    assert.equal(readyHtml.includes('href="/admin/providers?status=PENDING"'), true);
 
     // Statistics error must NOT fall back to 0 while pending table still renders independently
     const statsErrorHtml = renderToStaticMarkup(

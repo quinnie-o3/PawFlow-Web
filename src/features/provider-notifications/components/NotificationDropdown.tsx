@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import { vi } from "@/lib/locale";
 import { notificationIconKind } from "@/features/notifications/model";
+import { localizeNotificationText } from "@/features/notifications/adapter";
 import { formatNotificationDateTime } from "../notificationLogic";
 import { useProviderNotificationsDropdown } from "../useProviderNotifications";
 import { NotificationIcon } from "./NotificationsList";
@@ -169,7 +170,9 @@ export default function NotificationDropdown() {
             <p className={styles.empty}>{copy.dropdownEmpty}</p>
           ) : (
             <ul className={styles.list} aria-label={copy.dropdownRecentLabel}>
-              {recentItems.map((item) => (
+              {recentItems.map((item) => {
+                const localized = localizeNotificationText(item);
+                return (
                 <li key={item.id}>
                   <Link
                     href={`/dashboard/notifications/details/${encodeURIComponent(item.id)}`}
@@ -183,19 +186,20 @@ export default function NotificationDropdown() {
                     </span>
                     <span className={styles.text}>
                       <span className={styles.title}>
-                        {item.title}
+                        {localized.title}
                         {item.readAt === null && (
                           <span className={styles.srOnly}> · Chưa đọc</span>
                         )}
                       </span>
-                      <span className={styles.body}>{item.body}</span>
+                      <span className={styles.body}>{localized.body}</span>
                     </span>
                     <time className={styles.time} dateTime={item.createdAt}>
                       {formatNotificationDateTime(item.createdAt)}
                     </time>
                   </Link>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           <Link

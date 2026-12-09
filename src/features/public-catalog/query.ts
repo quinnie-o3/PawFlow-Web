@@ -1,8 +1,8 @@
 export const PUBLIC_PAGE_SIZE = 4;
 export const PUBLIC_SORTS = ["newest", "rating_desc", "price_asc", "price_desc"] as const;
 export type PublicSort = (typeof PUBLIC_SORTS)[number];
-export type SearchQuery = { q: string; categoryId: string; location: string; maxPrice: string; minRating: string; sort: string; page: number };
-export const initialQuery: SearchQuery = { q: "", categoryId: "", location: "", maxPrice: "", minRating: "", sort: "newest", page: 1 };
+export type SearchQuery = { q: string; categoryId: string; location: string; minPrice: string; maxPrice: string; minRating: string; sort: string; page: number };
+export const initialQuery: SearchQuery = { q: "", categoryId: "", location: "", minPrice: "", maxPrice: "", minRating: "", sort: "newest", page: 1 };
 export const validId = (value: unknown): value is string => typeof value === "string" && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= BigInt("9223372036854775807");
 export function keywordValid(value: string) {
   return [...value.trim()].length <= 100 && !/[\u0000-\u001f\u007f]/.test(value) && new Set(value.trim().toLowerCase().split(/\s+/).filter(Boolean)).size <= 8;
@@ -19,16 +19,16 @@ export function exclusivePrice(value: string) {
 }
 export function serializeSearch(query: SearchQuery) {
   const p = new URLSearchParams();
-  for (const key of ["q", "categoryId", "location", "maxPrice", "minRating"] as const) if (query[key]) p.set(key, query[key].trim());
+  for (const key of ["q", "categoryId", "location", "minPrice", "maxPrice", "minRating"] as const) if (query[key]) p.set(key, query[key].trim());
   if (query.sort !== "newest") p.set("sort", query.sort);
   if (query.page !== 1) p.set("page", String(query.page));
   return p.toString();
 }
 export function parseSearch(params: URLSearchParams) {
   const q: SearchQuery = { ...initialQuery };
-  for (const key of ["q", "categoryId", "location", "maxPrice", "minRating", "sort"] as const) if (params.has(key)) q[key] = params.get(key)!.trim();
+  for (const key of ["q", "categoryId", "location", "minPrice", "maxPrice", "minRating", "sort"] as const) if (params.has(key)) q[key] = params.get(key)!.trim();
   const issues: string[] = [], notices: string[] = [];
-  const known = new Set(["q", "categoryId", "location", "maxPrice", "minRating", "sort", "page", "available", "area", "catalog"]);
+  const known = new Set(["q", "categoryId", "location", "minPrice", "maxPrice", "minRating", "sort", "page", "available", "area", "catalog"]);
   if ([...params.keys()].some(key => !known.has(key))) notices.push("unknown");
   if ([...known].some(key => params.getAll(key).length > 1)) issues.push("duplicate");
   if (params.has("catalog") && params.get("catalog") !== "live") issues.push("source");
@@ -43,7 +43,10 @@ export function parseSearch(params: URLSearchParams) {
   if (!keywordValid(q.q)) issues.push("keyword");
   if (q.categoryId && !validId(q.categoryId)) issues.push("category");
   if ([...q.location].length > 100 || /[\u0000-\u001f\u007f]/.test(q.location)) issues.push("location");
-  if (q.maxPrice && priceMinor(q.maxPrice) === null) issues.push("price");
+  const minMinor = q.minPrice ? priceMinor(q.minPrice) : null;
+  const maxMinor = q.maxPrice ? priceMinor(q.maxPrice) : null;
+  if ((q.minPrice && minMinor === null) || (q.maxPrice && maxMinor === null)) issues.push("price");
+  if (minMinor !== null && maxMinor !== null && minMinor >= maxMinor) issues.push("priceRange");
   if (q.minRating && (!/^\d(?:\.\d{1,2})?$/.test(q.minRating) || Number(q.minRating) > 5)) issues.push("rating");
   if (!PUBLIC_SORTS.includes(q.sort as PublicSort)) issues.push("sort");
   const page = params.get("page");
@@ -53,9 +56,13 @@ export function parseSearch(params: URLSearchParams) {
   }
   // Invalid conditions stay in the URL until the user explicitly changes/removes them.
   const canonical = issues.length ? new URLSearchParams([...params].filter(([key]) => known.has(key))).toString() : serializeSearch(q);
-  return { query: q, issues, notices, canonical, emptyPrice: q.maxPrice !== "" && priceMinor(q.maxPrice) === 0 };
+  return { query: q, issues, notices, canonical, emptyPrice: q.maxPrice !== "" && maxMinor === 0 };
 }
 export function searchWire(query: SearchQuery, limit = PUBLIC_PAGE_SIZE) {
+  const minMinor = query.minPrice ? priceMinor(query.minPrice) : null;
+  const maxMinor = query.maxPrice ? priceMinor(query.maxPrice) : null;
+  if (query.minPrice && minMinor === null) throw new Error("Invalid minimum price");
+  if (minMinor !== null && maxMinor !== null && minMinor >= maxMinor) throw new Error("Invalid price range");
   const p = new URLSearchParams(serializeSearch(query));
   if (query.maxPrice) {
     const price = exclusivePrice(query.maxPrice);

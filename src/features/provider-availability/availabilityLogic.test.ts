@@ -32,6 +32,7 @@ import {
   hasWorkingHourDraftChanges,
   INITIAL_SLOT_DIALOG_SESSION,
   INITIAL_WORKING_HOURS_SESSION,
+  isServiceAvailableForNewSlot,
   isSlotBookableUnderSchedule,
   keepSlotCreateNoCandidateObserved,
   keepSlotUncertainOnLifecycleLock,
@@ -1653,4 +1654,83 @@ test("Availability slot update/status/cancel keep lock & reconcileNote on source
     assert.ok(note.trim().length > 0);
     assert.doesNotMatch(note, /gửi lại|thử tắt lại|thử thao tác lại/i);
   }
+});
+
+test("FIX-14: services with INACTIVE category are rejected for new slots or service changes while capacity-only edits remain allowed", () => {
+  const inactiveCategoryService: ProviderService = {
+    id: "104",
+    providerId: "10",
+    categoryId: "9",
+    name: "Lưu trú đặc biệt",
+    price: "300000.00",
+    durationMinutes: 60,
+    description: null,
+    status: "ACTIVE",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    category: { id: "9", name: "Lưu trú cũ", description: null, status: "INACTIVE" },
+  };
+  const allServices = [...SERVICES, inactiveCategoryService];
+
+  assert.equal(isServiceAvailableForNewSlot(SERVICES[0]), true);
+  assert.equal(isServiceAvailableForNewSlot(SERVICES[2]), false);
+  assert.equal(isServiceAvailableForNewSlot(inactiveCategoryService), false);
+
+  // Creating a new slot with INACTIVE category is rejected locally
+  const createErrors = validateSlotDraft(
+    {
+      serviceId: "104",
+      slotDate: "2026-10-16",
+      startTime: "10:00",
+      endTime: "11:00",
+      capacity: "2",
+    },
+    {
+      services: allServices,
+      workingHours: WORKING_HOURS,
+      slots: SLOTS,
+      now: NOW,
+    },
+  );
+  assert.equal(
+    createErrors.serviceId,
+    vi.provider.availability.errors.inactiveCategory,
+  );
+
+  // Editing an existing slot to change only capacity STILL succeeds even if category became INACTIVE
+  const existingInactiveCatSlot = makeSlot({
+    id: "399",
+    serviceId: "104",
+    slotDate: "2026-10-16",
+    startTime: "10:00:00",
+    endTime: "11:00:00",
+    capacity: 2,
+    bookedCount: 0,
+    service: {
+      id: "104",
+      categoryId: "9",
+      name: "Lưu trú đặc biệt",
+      price: "300000.00",
+      durationMinutes: 60,
+      description: null,
+      status: "ACTIVE",
+    },
+  });
+  const capacityOnlyErrors = validateSlotDraft(
+    {
+      serviceId: "104",
+      slotDate: "2026-10-16",
+      startTime: "10:00",
+      endTime: "11:00",
+      capacity: "4",
+    },
+    {
+      services: allServices,
+      workingHours: WORKING_HOURS,
+      slots: [...SLOTS, existingInactiveCatSlot],
+      editingSlot: existingInactiveCatSlot,
+      now: NOW,
+    },
+  );
+  assert.deepEqual(capacityOnlyErrors, {});
 });

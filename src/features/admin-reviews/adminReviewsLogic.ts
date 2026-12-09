@@ -89,6 +89,10 @@ export function filterAdminReviews(
   reviews: readonly AdminReview[],
   visibilityFilter: AdminReviewVisibilityFilter,
   query: string,
+  lookups?: Readonly<{
+    providerNames?: ReadonlyMap<string, string>;
+    userNames?: ReadonlyMap<string, string>;
+  }>,
 ): AdminReview[] {
   const byVisibility =
     visibilityFilter === "all"
@@ -107,8 +111,10 @@ export function filterAdminReviews(
       `#${review.bookingId}`,
       review.booking.providerId,
       `#${review.booking.providerId}`,
+      lookups?.providerNames?.get(review.booking.providerId) ?? "",
       review.booking.customerId,
       `#${review.booking.customerId}`,
+      lookups?.userNames?.get(review.booking.customerId) ?? "",
       review.booking.serviceId,
       `#${review.booking.serviceId}`,
       review.comment ?? "",

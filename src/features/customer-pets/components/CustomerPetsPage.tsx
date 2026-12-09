@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
+import { useSyncExternalStore } from "react";
 import { vi, formatMessage } from "@/lib/locale";
 
 import { CheckCircle2, LoaderCircle, PawPrint } from "lucide-react";
+import { sanitizeNextPath } from "@/features/session/routeAccess";
 import { useCustomerPetsPage } from "../hooks/useCustomerPetsPage";
 import PetCard from "./PetCard";
 import PetDetailsDialog from "./PetDetailsDialog";
@@ -11,10 +14,48 @@ import PetDeleteDialog from "./PetDeleteDialog";
 import styles from "../pets.module.css";
 import ui from "@/features/customer-shell/customerShell.module.css";
 
+function subscribeLocationSearch(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function getClientLocationSearch() {
+  return window.location.search;
+}
+
+function getServerLocationSearch() {
+  return "";
+}
+
 export default function CustomerPetsPage() {
   const model = useCustomerPetsPage();
+  const locationSearch = useSyncExternalStore(
+    subscribeLocationSearch,
+    getClientLocationSearch,
+    getServerLocationSearch,
+  );
+  const sanitizedReturnTo = sanitizeNextPath(
+    new URLSearchParams(locationSearch).get("returnTo"),
+  );
+  const safeReturnTo =
+    sanitizedReturnTo &&
+    !/^\/account\/pets(?:[/?]|$)/.test(sanitizedReturnTo)
+      ? sanitizedReturnTo
+      : null;
   const pending = model.detailBusy || model.loadStatus === "loading" || model.deleting || model.form.saving;
   return <>
+    {safeReturnTo && (
+      <p className={styles.loadStatus}>
+        <Link
+          href={safeReturnTo}
+          prefetch={false}
+          className={ui.secondaryButton}
+          data-testid="pets-return-to-link"
+        >
+          {vi.customer.pets.page.returnToProvider}
+        </Link>
+      </p>
+    )}
     {model.detailError && <p role="alert" className={styles.error}>{model.detailError}</p>}
     {model.detailBusy && <p role="status">Đang tải thông tin thú cưng…</p>}
     {model.feedback && <p role="status" className={styles.success}><CheckCircle2 aria-hidden="true" size={20} />{model.feedback}</p>}

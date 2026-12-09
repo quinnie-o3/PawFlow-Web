@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -274,5 +276,52 @@ describe("admin-complaints controller & SSR", () => {
         assert.ok(html.includes(vi.admin.complaints.live.actions.terminalNotice));
       }
     }
+  });
+
+  it("enriches complaint search and details with resolved user names and avoids calling /admin/providers", () => {
+    const userNames = new Map([
+      ["20", "Trần Bảo Ngọc"],
+      ["1", "Quản trị viên A"],
+    ]);
+    const complaint = makeComplaint("801", "RESOLVED");
+    assert.deepEqual(
+      filterAdminComplaints([complaint], "Bảo Ngọc", { userNames }).map((r) => r.id),
+      ["801"],
+    );
+
+    const html = renderToStaticMarkup(
+      <AdminComplaintDetails
+        complaintId="801"
+        summaryComplaint={complaint}
+        detailState={{
+          identity: "gen:1:ADMIN",
+          targetKey: "801",
+          status: "ready",
+          data: complaint,
+          error: null,
+        }}
+        draftState={EMPTY_ADMIN_COMPLAINT_DRAFT}
+        pendingUncertainEntry={null}
+        feedback={null}
+        userNames={userNames}
+        cooldownSeconds={0}
+        locked={false}
+        onRetryDetail={() => {}}
+        onBeginAction={() => {}}
+        onChangeAdminNote={() => {}}
+        onCancelAction={() => {}}
+        onSubmitAction={() => {}}
+        onReconcileUnknown={() => {}}
+      />,
+    );
+    assert.ok(html.includes("Trần Bảo Ngọc (#20)"));
+    assert.ok(html.includes("Quản trị viên A (#1)"));
+
+    const hookSource = fs.readFileSync(
+      path.join(process.cwd(), "src/features/admin-complaints/useAdminComplaints.ts"),
+      "utf8",
+    );
+    assert.match(hookSource, /includeProviders:\s*false/);
+    assert.match(hookSource, /includeUsers:\s*true/);
   });
 });

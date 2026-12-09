@@ -97,11 +97,13 @@ export const queryKeys = {
         : (["v1", "admin", "complaints"] as const),
     complaintDetail: (id: string) =>
       ["v1", "admin", "complaints", "detail", id] as const,
+    providerLookup: () => ["v1", "admin", "lookup", "providers"] as const,
+    userLookup: () => ["v1", "admin", "lookup", "users"] as const,
   },
   // Pass canonical wire query strings, never draft input or credentials.
   search: (resource: "providers" | "services" | "availability", canonicalQuery: string) => ["v1", "search", resource, canonicalQuery] as const,
 };
-export const queryFreshness = { identity: 0, notifications: 0, availability: 0, bookings: 0, reviews: 0, complaints: 0, provider: 0, staff: 0, admin: 0, publicSearch: 30_000 } as const;
+export const queryFreshness = { identity: 0, notifications: 0, availability: 0, bookings: 0, reviews: 0, complaints: 0, provider: 0, staff: 0, admin: 0, adminLookup: 60_000, publicSearch: 30_000 } as const;
 
 /** Per app/session instance, never a server singleton. No automatic fetch or persistence. */
 export class QueryCache {

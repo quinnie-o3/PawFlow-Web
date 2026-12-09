@@ -108,6 +108,9 @@ export function getAdminComplaintActions(
 export function filterAdminComplaints(
   complaints: readonly AdminComplaint[],
   query: string,
+  lookups?: Readonly<{
+    userNames?: ReadonlyMap<string, string>;
+  }>,
 ): AdminComplaint[] {
   const normalized = normalizeSearch(query);
   if (!normalized) return [...complaints];
@@ -119,9 +122,13 @@ export function filterAdminComplaints(
       `#${complaint.bookingId}`,
       complaint.createdBy,
       `#${complaint.createdBy}`,
+      lookups?.userNames?.get(complaint.createdBy) ?? "",
       complaint.reason,
       complaint.adminNote ?? "",
       complaint.resolvedBy ?? "",
+      complaint.resolvedBy
+        ? lookups?.userNames?.get(complaint.resolvedBy) ?? ""
+        : "",
     ]),
   );
 }

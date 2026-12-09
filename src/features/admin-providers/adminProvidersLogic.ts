@@ -57,6 +57,18 @@ export type AdminProviderActionOption = Readonly<{
 export const ADMIN_PROVIDER_STATUS_ORDER: readonly AdminProviderApprovalStatus[] =
   ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"] as const;
 
+export function parseAdminProviderStatusFilter(
+  raw: string | null | undefined,
+): AdminProviderStatusFilter {
+  if (
+    raw &&
+    (ADMIN_PROVIDER_STATUS_ORDER as readonly string[]).includes(raw)
+  ) {
+    return raw as AdminProviderApprovalStatus;
+  }
+  return "all";
+}
+
 export const ADMIN_PROVIDER_ACTION_LABELS: Readonly<
   Record<AdminProviderAction, string>
 > = {
@@ -260,6 +272,7 @@ export type AdminProvidersControllerSnapshot = Readonly<{
 export type AdminProvidersControllerDeps = Readonly<{
   api: AdminProvidersControllerApi;
   runBootstrap: () => Promise<unknown>;
+  initialStatusFilter?: AdminProviderStatusFilter;
   onInvalidateCache?: (providerId?: string) => void;
   getLiveSessionSnapshot?: () => RoleSessionSnapshot;
   now?: () => number;
@@ -355,7 +368,8 @@ export function createAdminProvidersController(
   let previousIdentity: string | null = null;
   let boundary: RoleSessionBoundaryDecision = INITIAL_ADMIN_BOUNDARY;
   let forbiddenRoleState: AdminForbiddenRoleState = "none";
-  let statusFilter: AdminProviderStatusFilter = "all";
+  let statusFilter: AdminProviderStatusFilter =
+    deps.initialStatusFilter ?? "all";
   let listState: AdminProviderListState = createEmptyRoleResourceState();
   let detailState: AdminProviderDetailState = createEmptyRoleResourceState();
   let selectedProviderId: string | null = null;

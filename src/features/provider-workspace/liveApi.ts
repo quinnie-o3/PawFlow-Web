@@ -918,26 +918,79 @@ function asCalendarDate(value: unknown): string {
   return value;
 }
 
+const JS_DATE_TO_STRING_PATTERN =
+  /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT([+-])(\d{2})(\d{2})(?: \([^)]*\))?$/;
+
+const EN_MONTH_TO_MM: Readonly<Record<string, string>> = {
+  Jan: "01",
+  Feb: "02",
+  Mar: "03",
+  Apr: "04",
+  May: "05",
+  Jun: "06",
+  Jul: "07",
+  Aug: "08",
+  Sep: "09",
+  Oct: "10",
+  Nov: "11",
+  Dec: "12",
+};
+
 /**
- * Normalizes PEAK_HOUR_DEMAND.context.date from either YYYY-MM-DD or a
- * node-postgres raw DATE ISO timestamp (e.g. "2026-11-23T17:00:00.000Z"
- * under TZ=Asia/Ho_Chi_Minh or "2026-11-24T00:00:00.000Z" under TZ=UTC)
- * into a validated YYYY-MM-DD calendar date in Asia/Ho_Chi_Minh.
+ * Normalizes PEAK_HOUR_DEMAND.context.date from YYYY-MM-DD, a node-postgres
+ * raw DATE ISO timestamp (e.g. "2026-11-23T17:00:00.000Z" under TZ=Asia/Ho_Chi_Minh
+ * or "2026-11-24T00:00:00.000Z" under TZ=UTC), or a JS Date.toString() string
+ * (e.g. "Tue Nov 24 2026 00:00:00 GMT+0700 (Indochina Time)") into a validated
+ * YYYY-MM-DD calendar date in Asia/Ho_Chi_Minh. Rejects non-existent calendar
+ * dates (e.g. 2026-02-30) that Date.parse would silently roll over.
  */
-function asDssCalendarDate(value: unknown): string {
+export function normalizeDssCalendarDate(value: unknown): string | null {
   if (isValidCalendarDate(value)) return value;
-  const s = asString(value);
-  if (!ISO_TIMESTAMP_PATTERN.test(s)) throw invalidResponse();
-  const parsedMs = Date.parse(s);
-  if (!Number.isFinite(parsedMs)) throw invalidResponse();
-  // Reject non-existent calendar dates (e.g. 2026-02-30T00:00:00.000Z) that Date.parse silently rolls over.
-  if (!isValidCalendarDate(s.slice(0, 10))) throw invalidResponse();
+  if (typeof value !== "string") return null;
+
+  let isoCandidate: string | null = null;
+  if (ISO_TIMESTAMP_PATTERN.test(value)) {
+    // Reject non-existent calendar dates (e.g. 2026-02-30T00:00:00.000Z) that Date.parse silently rolls over.
+    if (!isValidCalendarDate(value.slice(0, 10))) return null;
+    isoCandidate = value;
+  } else {
+    const match = JS_DATE_TO_STRING_PATTERN.exec(value);
+    if (!match) return null;
+    const [, monthName, day, year, hour, minute, second, sign, tzH, tzM] = match;
+    const month = EN_MONTH_TO_MM[monthName];
+    const hourNum = Number(hour);
+    const minuteNum = Number(minute);
+    const secondNum = Number(second);
+    const offsetHour = Number(tzH);
+    const offsetMinute = Number(tzM);
+    if (
+      !month ||
+      hourNum > 23 ||
+      minuteNum > 59 ||
+      secondNum > 59 ||
+      offsetHour > 14 ||
+      offsetMinute > 59
+    ) {
+      return null;
+    }
+    const rawDate = `${year}-${month}-${day}`;
+    if (!isValidCalendarDate(rawDate)) return null;
+    isoCandidate = `${rawDate}T${hour}:${minute}:${second}${sign}${tzH}:${tzM}`;
+  }
+
+  const parsedMs = Date.parse(isoCandidate);
+  if (!Number.isFinite(parsedMs)) return null;
   const parts = VIETNAM_DATE_FORMATTER.formatToParts(new Date(parsedMs));
   const year = parts.find((part) => part.type === "year")?.value ?? "";
   const month = parts.find((part) => part.type === "month")?.value ?? "";
   const day = parts.find((part) => part.type === "day")?.value ?? "";
   const calendarDate = `${year}-${month}-${day}`;
-  if (!isValidCalendarDate(calendarDate)) throw invalidResponse();
+  return isValidCalendarDate(calendarDate) ? calendarDate : null;
+}
+
+function asDssCalendarDate(value: unknown): string {
+  const calendarDate = normalizeDssCalendarDate(value);
+  if (calendarDate === null) throw invalidResponse();
   return calendarDate;
 }
 

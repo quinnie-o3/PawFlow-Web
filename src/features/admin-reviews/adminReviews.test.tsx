@@ -11,6 +11,12 @@ import {
   type AdminApiErrorCode,
   type AdminReview,
 } from "../admin-workspace/liveApi";
+import { QueryCache, queryFreshness, queryKeys } from "../../lib/api/queryCache";
+import {
+  formatAdminEntityWithId,
+  loadAdminProviderNameMap,
+  loadAdminUserNameMap,
+} from "../admin-workspace/adminLookup";
 import {
   createAdminReviewsController,
   EMPTY_ADMIN_REVIEW_DRAFT,
@@ -262,5 +268,102 @@ describe("admin-reviews controller & SSR", () => {
     assert.equal(html.includes("Công cụ dữ liệu mô phỏng"), false);
     assert.equal(html.includes("Chỉ đọc"), false);
     assert.equal(html.toLowerCase().includes("chỉ đọc"), false);
+  });
+
+  it("caches non-blocking provider/user name lookups for 60s, enriches review search/details, and falls back to #ID on failure", async () => {
+    assert.equal(queryFreshness.admin, 0);
+    assert.equal(queryFreshness.adminLookup, 60_000);
+    assert.deepEqual(queryKeys.admin.providerLookup(), ["v1", "admin", "lookup", "providers"]);
+    assert.deepEqual(queryKeys.admin.userLookup(), ["v1", "admin", "lookup", "users"]);
+
+    const cache = new QueryCache();
+    cache.changeSession("gen-admin-reviews-1:1:ADMIN");
+
+    let providerCalls = 0;
+    let userCalls = 0;
+    const providerMap = await loadAdminProviderNameMap({
+      cache,
+      listProviders: async () => {
+        providerCalls++;
+        return [{ id: "7", businessName: "Paw Spa Sài Gòn" }];
+      },
+    });
+    const providerMapCached = await loadAdminProviderNameMap({
+      cache,
+      listProviders: async () => {
+        providerCalls++;
+        return [{ id: "7", businessName: "Should Not Call" }];
+      },
+    });
+    assert.equal(providerCalls, 1);
+    assert.equal(providerMapCached, providerMap);
+
+    const userMap = await loadAdminUserNameMap({
+      cache,
+      listUsers: async () => {
+        userCalls++;
+        return [{ id: "20", fullName: "Nguyễn Minh Anh" }];
+      },
+    });
+    assert.equal(userCalls, 1);
+    assert.equal(formatAdminEntityWithId("7", providerMap), "Paw Spa Sài Gòn (#7)");
+    assert.equal(formatAdminEntityWithId("999", providerMap), "#999");
+
+    // Fallback safely to empty map on error without throwing
+    const failCache = new QueryCache();
+    failCache.changeSession("gen-admin-reviews-1:1:ADMIN");
+    const failedMap = await loadAdminProviderNameMap({
+      cache: failCache,
+      listProviders: async () => {
+        throw new Error("network");
+      },
+    });
+    assert.equal(failedMap.size, 0);
+    assert.equal(formatAdminEntityWithId("7", failedMap), "#7");
+
+    // Search matches by resolved provider/customer name
+    const review = makeReview("101", true);
+    assert.deepEqual(
+      filterAdminReviews([review], "all", "Paw Spa", {
+        providerNames: providerMap,
+        userNames: userMap,
+      }).map((r) => r.id),
+      ["101"],
+    );
+    assert.deepEqual(
+      filterAdminReviews([review], "all", "Minh Anh", {
+        providerNames: providerMap,
+        userNames: userMap,
+      }).map((r) => r.id),
+      ["101"],
+    );
+
+    const enrichedHtml = renderToStaticMarkup(
+      <AdminReviewDetails
+        reviewId="101"
+        summaryReview={review}
+        detailState={{
+          identity: "gen:1:ADMIN",
+          targetKey: "101",
+          status: "ready",
+          data: review,
+          error: null,
+        }}
+        draftState={EMPTY_ADMIN_REVIEW_DRAFT}
+        pendingUncertainEntry={null}
+        feedback={null}
+        providerNames={providerMap}
+        userNames={userMap}
+        cooldownSeconds={0}
+        locked={false}
+        onRetryDetail={() => {}}
+        onBeginAction={() => {}}
+        onCancelAction={() => {}}
+        onSubmitAction={() => {}}
+        onReconcileUnknown={() => {}}
+      />,
+    );
+    assert.ok(enrichedHtml.includes("Paw Spa Sài Gòn (#7)"));
+    assert.ok(enrichedHtml.includes("Nguyễn Minh Anh (#20)"));
   });
 });

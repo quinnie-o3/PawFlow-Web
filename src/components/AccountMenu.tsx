@@ -17,6 +17,7 @@ import {
   LogOut,
   Scissors,
   Shield,
+  Star,
   UserCircle,
   Users,
 } from "lucide-react";
@@ -30,38 +31,48 @@ import styles from "./AccountMenu.module.css";
 export type AccountMenuRole = "PROVIDER_OWNER" | "PROVIDER_STAFF" | "ADMIN";
 
 type MenuLinkItem = Readonly<{
+  key: string;
   href: string;
   label: string;
-  icon: "profile" | "staff" | "staffProfile" | "staffServices" | "security" | "discover";
+  icon:
+    | "profile"
+    | "staff"
+    | "providerReviews"
+    | "staffProfile"
+    | "staffServices"
+    | "security"
+    | "discover";
 }>;
 
 export function getAccountMenuLinks(role: AccountMenuRole): readonly MenuLinkItem[] {
   const items = vi.common.accountMenu.items;
   if (role === "PROVIDER_OWNER") {
     return [
-      { href: "/dashboard/profile", label: items.providerProfile, icon: "profile" },
-      { href: "/dashboard/staff", label: items.providerStaff, icon: "staff" },
-      { href: "/security", label: items.security, icon: "security" },
-      { href: "/discover", label: items.discover, icon: "discover" },
+      { key: "providerProfile", href: "/dashboard/profile", label: items.providerProfile, icon: "profile" },
+      { key: "providerStaff", href: "/dashboard/staff", label: items.providerStaff, icon: "staff" },
+      { key: "providerReviews", href: "/dashboard/reviews", label: items.providerReviews, icon: "providerReviews" },
+      { key: "security", href: "/security", label: items.security, icon: "security" },
+      { key: "discover", href: "/discover", label: items.discover, icon: "discover" },
     ];
   }
   if (role === "PROVIDER_STAFF") {
     return [
-      { href: "/staff/profile", label: items.staffProfile, icon: "staffProfile" },
-      { href: "/staff/services", label: items.staffServices, icon: "staffServices" },
-      { href: "/security", label: items.security, icon: "security" },
-      { href: "/discover", label: items.discover, icon: "discover" },
+      { key: "staffProfile", href: "/staff/profile", label: items.staffProfile, icon: "staffProfile" },
+      { key: "staffServices", href: "/staff/services", label: items.staffServices, icon: "staffServices" },
+      { key: "security", href: "/security", label: items.security, icon: "security" },
+      { key: "discover", href: "/discover", label: items.discover, icon: "discover" },
     ];
   }
   return [
-    { href: "/security", label: items.security, icon: "security" },
-    { href: "/discover", label: items.discover, icon: "discover" },
+    { key: "security", href: "/security", label: items.security, icon: "security" },
+    { key: "discover", href: "/discover", label: items.discover, icon: "discover" },
   ];
 }
 
 function MenuIcon({ icon }: { icon: MenuLinkItem["icon"] }) {
   if (icon === "profile") return <Building2 size={16} aria-hidden="true" />;
   if (icon === "staff") return <Users size={16} aria-hidden="true" />;
+  if (icon === "providerReviews") return <Star size={16} aria-hidden="true" />;
   if (icon === "staffProfile") return <UserCircle size={16} aria-hidden="true" />;
   if (icon === "staffServices") return <Scissors size={16} aria-hidden="true" />;
   if (icon === "security") return <Shield size={16} aria-hidden="true" />;
@@ -306,7 +317,7 @@ export default function AccountMenu({
           <div className={styles.itemList}>
             {links.map((item) => (
               <Link
-                key={item.href}
+                key={item.key}
                 href={item.href}
                 prefetch={false}
                 role="menuitem"

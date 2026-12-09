@@ -149,8 +149,10 @@ export function SessionGuardView({
     return frame(
       <>
         <p role="alert">{t.forbidden}</p>
-        <Link href="/security">{t.securityLink}</Link>
-        <Link href={decision.homeHref}>{t.homeLink}</Link>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/security">{t.securityLink}</Link>
+          <Link href={decision.homeHref}>{t.homeLink}</Link>
+        </div>
       </>,
     );
   }

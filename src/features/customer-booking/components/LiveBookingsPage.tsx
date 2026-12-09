@@ -242,6 +242,34 @@ function SessionFallback({
   );
 }
 
+function parseBookingStatusFromSearch(search: string): LiveBookingStatus | "" {
+  const raw = new URLSearchParams(search).get("status") ?? "";
+  return LIVE_BOOKING_STATUSES.includes(raw as LiveBookingStatus)
+    ? (raw as LiveBookingStatus)
+    : "";
+}
+
+function syncBookingStatusUrl(nextStatus: LiveBookingStatus | "") {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  if (nextStatus) {
+    params.set("status", nextStatus);
+  } else {
+    params.delete("status");
+  }
+  const query = params.toString();
+  const href =
+    window.location.pathname +
+    (query ? `?${query}` : "") +
+    window.location.hash;
+  if (
+    window.location.pathname + window.location.search + window.location.hash !==
+    href
+  ) {
+    window.history.replaceState(null, "", href);
+  }
+}
+
 export default function LiveBookingsPage({
   initialStatus = "",
 }: {
@@ -260,11 +288,19 @@ export default function LiveBookingsPage({
 
   const [listState, setListState] =
     useState<BookingsListState>(INITIAL_LIST_STATE);
+  const [syncedInitialStatus, setSyncedInitialStatus] = useState<
+    LiveBookingStatus | ""
+  >(initialStatus);
   const [statusFilter, setStatusFilter] = useState<LiveBookingStatus | "">(
     initialStatus,
   );
   const [searchInput, setSearchInput] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+
+  if (syncedInitialStatus !== initialStatus) {
+    setSyncedInitialStatus(initialStatus);
+    setStatusFilter(initialStatus);
+  }
 
   const composingRef = useRef(false);
   const listControllerRef = useRef<AbortController | null>(null);
@@ -343,6 +379,19 @@ export default function LiveBookingsPage({
       }
     }
   }, [customerIdentity]);
+
+  const handleStatusChange = useCallback((next: LiveBookingStatus | "") => {
+    setStatusFilter(next);
+    syncBookingStatusUrl(next);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setStatusFilter(parseBookingStatusFromSearch(window.location.search));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     if (!customerIdentity) {
@@ -423,7 +472,7 @@ export default function LiveBookingsPage({
         <button
           type="button"
           aria-pressed={statusFilter === ""}
-          onClick={() => setStatusFilter("")}
+          onClick={() => handleStatusChange("")}
         >
           {vi.booking.all}
         </button>
@@ -432,7 +481,7 @@ export default function LiveBookingsPage({
             type="button"
             key={status}
             aria-pressed={statusFilter === status}
-            onClick={() => setStatusFilter(status)}
+            onClick={() => handleStatusChange(status)}
           >
             {vi.booking.statuses[status]}
           </button>
@@ -471,7 +520,7 @@ export default function LiveBookingsPage({
                   type="button"
                   className={styles.secondary}
                   onClick={() => {
-                    setStatusFilter("");
+                    handleStatusChange("");
                     setSearchInput("");
                     setAppliedQuery("");
                   }}

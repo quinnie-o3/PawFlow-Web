@@ -214,7 +214,7 @@ describe("StaffBookingDetails SSR markup", () => {
     assert.equal(html.includes("PawCare Studio"), false);
   });
 
-  it("renders optional reason textarea without required/maxlength or mock checkboxes, plus advisory Asia/Ho_Chi_Minh warning", () => {
+  it("renders optional reason textarea with maxLength=500 and without required or mock checkboxes, plus advisory Asia/Ho_Chi_Minh BR-08 warning", () => {
     const html = renderDetails({
       detailState: {
         identity: "gen-1:42:PROVIDER_STAFF",
@@ -237,9 +237,9 @@ describe("StaffBookingDetails SSR markup", () => {
 
     assert.ok(html.includes(vi.staff.bookings.confirmation.noShowReasonLabel));
     assert.ok(html.includes("Lưu ý thời gian (Asia/Ho_Chi_Minh)"));
+    assert.ok(html.includes("BR-08"));
     assert.equal(html.includes('type="checkbox"'), false);
     assert.equal(html.includes("required"), false);
-    assert.equal(html.includes("maxLength"), false);
-    assert.equal(html.includes("maxlength"), false);
+    assert.equal(html.includes('maxLength="500"') || html.includes('maxlength="500"'), true);
   });
 });

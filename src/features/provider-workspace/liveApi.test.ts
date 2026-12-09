@@ -1306,11 +1306,14 @@ describe("provider-workspace strict decoders and time normalization", () => {
 
     // Real PostgreSQL node-postgres raw DATE serialization on PEAK_HOUR_DEMAND.context.date:
     // accepts YYYY-MM-DD as-is, UTC+7 midnight ISO ("2026-11-23T17:00:00.000Z" -> "2026-11-24"),
-    // and UTC midnight ISO ("2026-11-24T00:00:00.000Z" -> "2026-11-24").
+    // UTC midnight ISO ("2026-11-24T00:00:00.000Z" -> "2026-11-24"),
+    // and JS Date.toString() strings in either +0700 or UTC.
     for (const [rawDate, expectedDate] of [
       ["2026-11-24", "2026-11-24"],
       ["2026-11-23T17:00:00.000Z", "2026-11-24"],
       ["2026-11-24T00:00:00.000Z", "2026-11-24"],
+      ["Tue Nov 24 2026 00:00:00 GMT+0700 (Indochina Time)", "2026-11-24"],
+      ["Mon Nov 23 2026 17:00:00 GMT+0000 (Coordinated Universal Time)", "2026-11-24"],
     ] as const) {
       const peakDash = decodeProviderDashboard({
         ...SAMPLE_DASHBOARD,
@@ -1414,6 +1417,8 @@ describe("provider-workspace strict decoders and time normalization", () => {
     for (const badDate of [
       "2026-02-30",
       "2026-02-30T00:00:00.000Z",
+      "Mon Feb 30 2026 00:00:00 GMT+0700 (Indochina Time)",
+      "Tue Nov 24 2026 25:00:00 GMT+0700 (Indochina Time)",
       "not-a-date",
       "",
       12345,

@@ -1,3 +1,4 @@
+import { formatMessage, vi } from "../../lib/locale";
 import {
   isValidBigIntId,
   NOTIFICATION_TARGET_TYPES,
@@ -192,6 +193,94 @@ export function decodeNotificationPreferences(
     pushAvailable: body.pushAvailable,
     updatedAt,
   };
+}
+
+const BOOKING_NOTIFICATION_RULES = {
+  BOOKING_CREATED: {
+    englishTitle: "New booking request",
+    bodyPattern:
+      /^([\s\S]+?) for ([\s\S]+?) on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) is waiting for your confirmation\.$/,
+  },
+  BOOKING_CONFIRMED: {
+    englishTitle: "Booking confirmed",
+    bodyPattern:
+      /^Your ([\s\S]+?) booking for ([\s\S]+?) on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) was confirmed\.$/,
+  },
+  BOOKING_REJECTED: {
+    englishTitle: "Booking declined",
+    bodyPattern:
+      /^Your ([\s\S]+?) booking for ([\s\S]+?) on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) was declined by the provider\.$/,
+  },
+  BOOKING_CANCELLED: {
+    englishTitle: "Booking cancelled",
+    bodyPattern:
+      /^The ([\s\S]+?) booking for ([\s\S]+?) on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) was cancelled by the customer\.$/,
+  },
+  BOOKING_COMPLETED: {
+    englishTitle: "Booking completed",
+    bodyPattern:
+      /^Your ([\s\S]+?) booking for ([\s\S]+?) on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) was completed\. You can now leave a review\.$/,
+  },
+  BOOKING_NO_SHOW: {
+    englishTitle: "Booking marked as no-show",
+    bodyPattern:
+      /^Your ([\s\S]+?) booking for ([\s\S]+?) on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) was marked as a no-show\.$/,
+  },
+} as const;
+
+type BookingNotificationRuleType = keyof typeof BOOKING_NOTIFICATION_RULES;
+
+function nonEmptyPayloadString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function formatNotificationDateDdMmYyyy(rawDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate.trim());
+  if (!match) return rawDate;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+/**
+ * Pure UI helper that localizes the 6 backend English booking notification templates
+ * to Vietnamese (preferring structured payload fields over regex captures from body).
+ * Any custom or already-localized text that does not match the backend English template
+ * is preserved unchanged.
+ */
+export function localizeNotificationText(
+  item: Pick<InboxNotification, "type" | "title" | "body" | "payload">,
+): Readonly<{ title: string; body: string }> {
+  if (!Object.hasOwn(BOOKING_NOTIFICATION_RULES, item.type)) {
+    return { title: item.title, body: item.body };
+  }
+  const type = item.type as BookingNotificationRuleType;
+  const rule = BOOKING_NOTIFICATION_RULES[type];
+  const template = vi.notifications.bookingTemplates[type];
+
+  const localizedTitle =
+    item.title.trim() === rule.englishTitle ? template.title : item.title;
+
+  const match = rule.bodyPattern.exec(item.body.trim());
+  if (!match) {
+    return { title: localizedTitle, body: item.body };
+  }
+
+  const serviceName =
+    nonEmptyPayloadString(item.payload?.serviceName) ?? match[1];
+  const petName = nonEmptyPayloadString(item.payload?.petName) ?? match[2];
+  const rawSlotDate = nonEmptyPayloadString(item.payload?.slotDate) ?? match[3];
+  const rawStartTime =
+    nonEmptyPayloadString(item.payload?.startTime) ?? match[4];
+
+  const localizedBody = formatMessage(template.body, {
+    serviceName,
+    petName,
+    date: formatNotificationDateDdMmYyyy(rawSlotDate),
+    startTime: rawStartTime.slice(0, 5),
+  });
+
+  return { title: localizedTitle, body: localizedBody };
 }
 
 /** Optional migration adapter for legacy ProviderNotification mock tests. */

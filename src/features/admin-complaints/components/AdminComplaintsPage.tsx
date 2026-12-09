@@ -6,6 +6,7 @@ import { useDebouncedSearch } from "../../../hooks/useDebouncedSearch";
 import { formatMessage, vi } from "../../../lib/locale";
 import { getPendingUncertain } from "../../../lib/auth/roleBoundary";
 import { getAdminErrorMessage } from "../../admin-workspace/liveApi";
+import { formatAdminEntityWithId } from "../../admin-workspace/adminLookup";
 import {
   ADMIN_COMPLAINT_STATUS_META,
   formatAdminDateTime,
@@ -36,6 +37,7 @@ export default function AdminComplaintsPage() {
     pendingUncertainList,
     pendingUncertainIds,
     feedback,
+    userNames,
     cooldownSeconds,
     retryingSession,
     setStatusFilter,
@@ -88,7 +90,9 @@ export default function AdminComplaintsPage() {
   const live = t.live;
   const emptyValue = vi.admin.workspace.common.emptyValue;
   const allRows = listState.data ?? [];
-  const visibleRows = filterAdminComplaints(allRows, debouncedQuery);
+  const visibleRows = filterAdminComplaints(allRows, debouncedQuery, {
+    userNames,
+  });
   const isDialogBusy =
     draftState.phase === "submitting" || draftState.phase === "reconciling";
   const showDialog =
@@ -347,7 +351,11 @@ export default function AdminComplaintsPage() {
                       <th scope="row">
                         #{complaint.bookingId}
                         <span className={styles.subText}>
-                          Người gửi #{complaint.createdBy}
+                          Người gửi{" "}
+                          {formatAdminEntityWithId(
+                            complaint.createdBy,
+                            userNames,
+                          )}
                         </span>
                       </th>
                       <td>{complaint.reason}</td>
@@ -409,6 +417,7 @@ export default function AdminComplaintsPage() {
             draftState={draftState}
             pendingUncertainEntry={selectedUncertain}
             feedback={feedback}
+            userNames={userNames}
             cooldownSeconds={cooldownSeconds}
             locked={boundary.lockActions}
             onRetryDetail={() => void retryDetail()}

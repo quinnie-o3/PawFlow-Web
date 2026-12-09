@@ -15,6 +15,7 @@ import {
   notificationDestination,
   notificationIconKind,
   unreadCount,
+  type NotificationPayload,
 } from "./model";
 import {
   decodeInboxPage,
@@ -22,6 +23,7 @@ import {
   decodeNotificationPreferences,
   decodeReadAllResult,
   decodeUnreadCount,
+  localizeNotificationText,
 } from "./adapter";
 import {
   getNotificationById,
@@ -97,6 +99,112 @@ test("deep links use only verified route IDs, no target grants access", () => {
 const dto = { id: "15", type: "BOOKING_CONFIRMED", title: "Title", body: "Body", payload: {},
   target: { type: "BOOKING", id: "42" }, isRead: false, readAt: null, createdAt: "2026-11-17T03:00:00Z" };
 test("API adapter validates projection, paging anchor and inconsistent read state", () => {
+  assert.equal(decodeNotification(dto).target?.id, "42");
+});
+
+test("localizeNotificationText translates all 6 backend English booking templates and preserves custom strings", () => {
+  const cases: ReadonlyArray<{
+    type: string;
+    title: string;
+    body: string;
+    payload: NotificationPayload;
+    expectedTitle: string;
+    expectedBody: string;
+  }> = [
+    {
+      type: "BOOKING_CREATED",
+      title: "New booking request",
+      body: "Tắm toàn thân for Miu on 2026-12-15 at 09:30 is waiting for your confirmation.",
+      payload: {
+        serviceName: "Tắm toàn thân",
+        petName: "Miu",
+        slotDate: "2026-12-15",
+        startTime: "09:30",
+      },
+      expectedTitle: "Yêu cầu đặt lịch mới",
+      expectedBody:
+        "Dịch vụ Tắm toàn thân cho Miu vào lúc 09:30 ngày 15/12/2026 đang chờ cơ sở xác nhận.",
+    },
+    {
+      type: "BOOKING_CONFIRMED",
+      title: "Booking confirmed",
+      body: "Your Tắm toàn thân booking for Miu on 2026-12-15 at 09:30 was confirmed.",
+      payload: {},
+      expectedTitle: "Lịch hẹn đã được xác nhận",
+      expectedBody:
+        "Lịch hẹn dịch vụ Tắm toàn thân cho Miu vào lúc 09:30 ngày 15/12/2026 đã được cơ sở xác nhận.",
+    },
+    {
+      type: "BOOKING_REJECTED",
+      title: "Booking declined",
+      body: "Your Cắt tỉa booking for Bông on 2026-12-16 at 14:00 was declined by the provider.",
+      payload: {},
+      expectedTitle: "Lịch hẹn đã bị từ chối",
+      expectedBody:
+        "Lịch hẹn dịch vụ Cắt tỉa cho Bông vào lúc 14:00 ngày 16/12/2026 đã bị cơ sở từ chối.",
+    },
+    {
+      type: "BOOKING_CANCELLED",
+      title: "Booking cancelled",
+      body: "The Spa booking for Lucky on 2026-12-17 at 10:15 was cancelled by the customer.",
+      payload: {},
+      expectedTitle: "Lịch hẹn đã bị hủy",
+      expectedBody:
+        "Lịch hẹn dịch vụ Spa cho Lucky vào lúc 10:15 ngày 17/12/2026 đã bị khách hàng hủy.",
+    },
+    {
+      type: "BOOKING_COMPLETED",
+      title: "Booking completed",
+      body: "Your Grooming booking for Bánh Mì on 2026-12-18 at 16:00 was completed. You can now leave a review.",
+      payload: {
+        serviceName: "Grooming nâng cao",
+        petName: "Bé Bánh Mì",
+        slotDate: "2026-12-18",
+        startTime: "16:00:00",
+      },
+      expectedTitle: "Lịch hẹn đã hoàn thành",
+      expectedBody:
+        "Lịch hẹn dịch vụ Grooming nâng cao cho Bé Bánh Mì vào lúc 16:00 ngày 18/12/2026 đã hoàn thành. Bạn có thể gửi đánh giá ngay bây giờ.",
+    },
+    {
+      type: "BOOKING_NO_SHOW",
+      title: "Booking marked as no-show",
+      body: "Your Khám định kỳ booking for Coco on 2026-12-19 at 08:00 was marked as a no-show.",
+      payload: {},
+      expectedTitle: "Lịch hẹn được đánh dấu không đến",
+      expectedBody:
+        "Lịch hẹn dịch vụ Khám định kỳ cho Coco vào lúc 08:00 ngày 19/12/2026 đã được đánh dấu không đến.",
+    },
+  ];
+
+  for (const item of cases) {
+    const localized = localizeNotificationText(item);
+    assert.equal(localized.title, item.expectedTitle);
+    assert.equal(localized.body, item.expectedBody);
+  }
+
+  // Custom / non-matching strings remain completely unchanged
+  assert.deepEqual(
+    localizeNotificationText({
+      type: "BOOKING_CONFIRMED",
+      title: "A Booking Confirmed",
+      body: "Body",
+      payload: {},
+    }),
+    { title: "A Booking Confirmed", body: "Body" },
+  );
+  assert.deepEqual(
+    localizeNotificationText({
+      type: "SYSTEM_ANNOUNCEMENT",
+      title: "Thông báo bảo trì",
+      body: "Hệ thống bảo trì 22:00.",
+      payload: {},
+    }),
+    { title: "Thông báo bảo trì", body: "Hệ thống bảo trì 22:00." },
+  );
+});
+
+test("API adapter validates projection, paging anchor and inconsistent read state (continued)", () => {
   assert.equal(decodeNotification(dto).target?.id, "42");
   assert.throws(() => decodeNotification({ ...dto, isRead: true }));
   assert.throws(() => decodeNotification({ ...dto, id: 15 }));

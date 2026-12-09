@@ -17,6 +17,7 @@ import {
   type InboxNotification,
   type ReadFilter,
 } from "../notifications/model";
+import { localizeNotificationText } from "../notifications/adapter";
 import { useCustomerInbox } from "./CustomerInboxProvider";
 import styles from "./inbox.module.css";
 
@@ -79,6 +80,7 @@ export default function CustomerInboxPage({
     ? liveNotificationDestination(item, "CUSTOMER")
     : { kind: "none" as const };
   const resolvedDestinationHref = item ? buildLiveTargetHref(item) : null;
+  const localizedDetail = item ? localizeNotificationText(item) : null;
 
   const visibleItems = state.items;
   const listHref = "/notifications";
@@ -203,7 +205,7 @@ export default function CustomerInboxPage({
               <article className={styles.detail}>
                 <div className={styles.detailHeading}>
                   <NotificationIcon kind={notificationIconKind(item.type)} />
-                  <h2>{item.title}</h2>
+                  <h2>{localizedDetail?.title ?? item.title}</h2>
                 </div>
                 <span className={styles.readState}>
                   {item.readAt ? (
@@ -218,7 +220,7 @@ export default function CustomerInboxPage({
                 <time dateTime={item.createdAt}>
                   {formatNotificationDateTime(item.createdAt)} · {text.timeZone}
                 </time>
-                <p>{item.body}</p>
+                <p>{localizedDetail?.body ?? item.body}</p>
                 {destination.kind === "available" && resolvedDestinationHref ? (
                   <Link
                     className={styles.primary}
@@ -266,6 +268,7 @@ export default function CustomerInboxPage({
                   const rowDetailHref =
                     "/notifications/" + encodeURIComponent(row.id);
                   const rowVisitHref = buildLiveTargetHref(row);
+                  const localizedRow = localizeNotificationText(row);
                   return (
                     <li
                       key={row.id}
@@ -275,9 +278,9 @@ export default function CustomerInboxPage({
                       <NotificationIcon kind={notificationIconKind(row.type)} />
                       <div className={styles.message}>
                         <Link className={styles.titleLink} href={rowDetailHref}>
-                          {row.title}
+                          {localizedRow.title}
                         </Link>
-                        <p>{row.body}</p>
+                        <p>{localizedRow.body}</p>
                         <time dateTime={row.createdAt}>
                           {formatNotificationDateTime(row.createdAt)}
                         </time>
@@ -301,7 +304,7 @@ export default function CustomerInboxPage({
                             className={styles.readButton}
                             disabled={busy}
                             onClick={() => read(row.id)}
-                            aria-label={text.markRead + ": " + row.title}
+                            aria-label={text.markRead + ": " + localizedRow.title}
                             data-testid={`mark-read-${row.id}`}
                           >
                             <Check size={18} aria-hidden="true" />

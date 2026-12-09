@@ -62,6 +62,7 @@
       "items": {
         "providerProfile": "Hồ sơ cơ sở",
         "providerStaff": "Quản lý nhân viên",
+        "providerReviews": "Đánh giá khách hàng",
         "staffProfile": "Hồ sơ cá nhân",
         "staffServices": "Dịch vụ cơ sở",
         "security": "Bảo mật & thông báo đẩy",
@@ -307,28 +308,32 @@
             "summary": "{percentage}% lịch được chấp nhận ngày {date} ({peak}/{total} lịch) bắt đầu trong khung 17:00–20:00.",
             "metric": "{peak} / {total} lịch chấp nhận ({percentage}%)",
             "threshold": "> 40% lịch chấp nhận trong ngày rơi vào khung 17:00–20:00",
-            "recommendation": "Rà soát bố trí nhân sự hoặc mở thêm khung giờ khả dụng trong khung cao điểm 17:00–20:00."
+            "recommendation": "Rà soát bố trí nhân sự hoặc mở thêm khung giờ khả dụng trong khung cao điểm 17:00–20:00.",
+            "actionLabel": "Mở lịch khả dụng"
           },
           "HIGH_SERVICE_CANCELLATION": {
             "title": "Tỷ lệ hủy dịch vụ vượt ngưỡng",
             "summary": "{serviceLabel} có tỷ lệ hủy {percentage}% trong tháng {month} ({cancelled}/{resolved} lịch đã kết thúc).",
             "metric": "{cancelled} hủy / {resolved} lịch đã kết thúc ({percentage}%)",
             "threshold": "> 25% lịch đã kết thúc trong tháng bị hủy",
-            "recommendation": "Xem lại mức giá, thời lượng thực hiện, điều kiện đặt lịch và phản hồi gần đây của dịch vụ này."
+            "recommendation": "Xem lại mức giá, thời lượng thực hiện, điều kiện đặt lịch và phản hồi gần đây của dịch vụ này.",
+            "actionLabel": "Mở quản lý dịch vụ"
           },
           "UNDERUSED_SERVICE": {
             "title": "Dịch vụ có lượng đặt thấp",
             "summary": "{serviceLabel} đạt {completed} lịch hoàn thành trong tháng {month}, thấp hơn trên 30% so với trung bình {average} của các dịch vụ đang hoạt động cùng danh mục.",
             "metric": "{completed} lịch hoàn thành (trung bình đối chiếu: {average})",
             "threshold": "Thấp hơn > 30% so với trung bình các dịch vụ hoạt động cùng danh mục",
-            "recommendation": "Xem lại giá bán, mô tả, gói kết hợp hoặc lịch khả dụng để cải thiện khả năng tiếp cận cho dịch vụ này."
+            "recommendation": "Xem lại giá bán, mô tả, gói kết hợp hoặc lịch khả dụng để cải thiện khả năng tiếp cận cho dịch vụ này.",
+            "actionLabel": "Mở quản lý dịch vụ"
           },
           "FREQUENT_RETURNING_CUSTOMER": {
             "title": "Khách hàng quay lại thường xuyên",
             "summary": "{customerLabel} đã hoàn thành {count} lịch hẹn trong giai đoạn {from} – {to}.",
             "metric": "{count} lịch đã hoàn thành",
             "threshold": "≥ 3 lịch hoàn thành trong 2 tháng gần nhất",
-            "recommendation": "Cân nhắc các hoạt động chăm sóc và giữ chân khách hàng thân thiết phù hợp."
+            "recommendation": "Cân nhắc các hoạt động chăm sóc và giữ chân khách hàng thân thiết phù hợp.",
+            "actionLabel": "Mở danh sách khách hàng"
           },
           "LOW_RATING": {
             "title": "Điểm đánh giá trung bình dưới ngưỡng",
@@ -452,9 +457,9 @@
         "UNAVAILABLE": "Chưa xác minh được trạng thái phê duyệt cơ sở nên tạm khóa nút xác nhận."
       },
       "timeNotice": {
-        "noShowBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh): Theo đồng hồ hiện tại, lịch hẹn này chưa đến giờ bắt đầu ({slotRange}). Vui lòng kiểm tra kỹ trước khi đánh dấu Không đến.",
-        "completeBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh): Theo đồng hồ hiện tại, lịch hẹn này chưa bắt đầu ({slotRange}). Vui lòng kiểm tra kỹ trước khi đánh dấu Hoàn thành.",
-        "completeBeforeEnd": "Lưu ý thời gian (Asia/Ho_Chi_Minh): Theo đồng hồ hiện tại, khung giờ hẹn chưa kết thúc ({slotRange}). Vui lòng xác nhận dịch vụ thực tế đã hoàn tất trước khi tiếp tục."
+        "noShowBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh) · BR-08: Theo đồng hồ hiện tại, lịch hẹn này chưa đến giờ bắt đầu ({slotRange}). Theo quy định BR-08, chỉ nên đánh dấu Không đến sau giờ bắt đầu hẹn; vui lòng kiểm tra kỹ trước khi tiếp tục.",
+        "completeBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh) · BR-08: Theo đồng hồ hiện tại, lịch hẹn này chưa bắt đầu ({slotRange}). Theo quy định BR-08, chỉ nên đánh dấu Hoàn thành khi dịch vụ đã được thực hiện; vui lòng kiểm tra kỹ trước khi tiếp tục.",
+        "completeBeforeEnd": "Lưu ý thời gian (Asia/Ho_Chi_Minh) · BR-08: Theo đồng hồ hiện tại, khung giờ hẹn chưa kết thúc ({slotRange}). Theo quy định BR-08, vui lòng xác nhận dịch vụ thực tế đã hoàn tất trước khi tiếp tục."
       },
       "unknown": {
         "title": "Chưa xác nhận được kết quả từ máy chủ",
@@ -794,6 +799,7 @@
         "workingHourDuplicateInactive": "Khoảng giờ {start}–{end} của {day} đã tồn tại trong danh sách ca tạm tắt. Để tránh trùng bản ghi, hãy tắt ca hiện tại và bấm \"Bật lại\" ca đã tắt đó.",
         "invalidService": "Vui lòng chọn một dịch vụ đang hoạt động hợp lệ.",
         "inactiveService": "Dịch vụ đã chọn đang tạm ẩn nên không thể dùng cho khung giờ mới hoặc khi đổi dịch vụ.",
+        "inactiveCategory": "Danh mục của dịch vụ đã chọn đang tạm ẩn nên không thể dùng cho khung giờ mới hoặc khi đổi dịch vụ.",
         "invalidCapacity": "Sức chứa phải là số nguyên dương (từ 1 trở lên).",
         "capacityBelowBooked": "Sức chứa không được nhỏ hơn số chỗ đã có khách đặt ({booked} chỗ).",
         "slotInPast": "Ngày khung giờ không được ở quá khứ theo múi giờ Asia/Ho_Chi_Minh.",
@@ -898,7 +904,7 @@
         "loading": "Đang tổng hợp danh sách khách hàng từ máy chủ…",
         "errorTitle": "Không tải được dữ liệu khách hàng",
         "retry": "Thử tải lại",
-        "lifetimeNote": "Tổng đơn và tổng chi tiêu hoàn thành cộng theo giá lúc đặt (bookedPrice) của các lịch trạng thái Hoàn thành trên toàn bộ lịch sử tại cơ sở.",
+        "lifetimeNote": "Tổng đơn và tổng chi tiêu hoàn thành cộng theo giá lúc đặt của các lịch trạng thái Hoàn thành trên toàn bộ lịch sử tại cơ sở.",
         "profileNote": "Chọn Xem hồ sơ để xem đầy đủ hồ sơ thú cưng và lịch sử đặt lịch."
       },
       "period": {
@@ -1440,8 +1446,8 @@
         "targetComplaint": "Mã khiếu nại #{id}",
         "targetLabel": "Nội dung liên quan",
         "visitBookings": "Mở quản lý lịch hẹn",
+        "visitReviews": "Xem đánh giá khách hàng",
         "visitProfile": "Mở hồ sơ cơ sở",
-        "reviewTempNote": "Trang quản lý đánh giá riêng đang được hoàn thiện; bạn có thể xem thông tin tổng quan tại Hồ sơ cơ sở.",
         "noTarget": "Thông báo này không có trang nội dung liên quan.",
         "unsupportedTarget": "Loại nội dung liên quan này chưa có màn hình điều hướng trực tiếp trong khu vực Chủ cơ sở.",
         "dropdownTitle": "Thông báo",
@@ -2494,9 +2500,9 @@
           "allActions": "Tất cả hành động",
           "targetTypeLabel": "Loại đối tượng",
           "allTargetTypes": "Tất cả loại đối tượng",
-          "targetIdLabel": "Mã đối tượng (targetId)",
+          "targetIdLabel": "Mã đối tượng",
           "targetIdPlaceholder": "Số nguyên dương, ví dụ: 7",
-          "adminUserIdLabel": "Mã quản trị viên (adminUserId)",
+          "adminUserIdLabel": "Mã quản trị viên",
           "adminUserIdPlaceholder": "Số nguyên dương, ví dụ: 1",
           "fromLabel": "Từ thời điểm",
           "toLabel": "Đến thời điểm",
@@ -2586,11 +2592,11 @@
           "id": "Mã nhật ký",
           "createdAt": "Thời điểm ghi nhận (UTC+07:00)",
           "createdAtRaw": "Chuỗi thời gian gốc từ máy chủ",
-          "adminUserId": "Mã quản trị viên (adminUserId)",
+          "adminUserId": "Mã quản trị viên",
           "action": "Hành động",
           "actionCode": "Mã hành động",
           "targetType": "Loại đối tượng",
-          "targetId": "Mã đối tượng (targetId)",
+          "targetId": "Mã đối tượng",
           "metadataSection": "Metadata theo projection"
         },
         "metadata": {
@@ -2875,7 +2881,7 @@
         "durationMinutes": "{count} phút",
         "durationCurrentHint": "Thời lượng hiện tại của dịch vụ (có thể khác thời điểm khách đặt nếu dịch vụ vừa được chỉnh sửa).",
         "priceLabel": "Giá chốt lúc đặt",
-        "bookedPriceHint": "Giá đã ghi nhận cố định tại thời điểm khách đặt lịch (bookedPrice).",
+        "bookedPriceHint": "Giá đã ghi nhận cố định tại thời điểm khách đặt lịch.",
         "slotTimeLabel": "Khung giờ hẹn",
         "notesLabel": "Ghi chú của khách",
         "noNotes": "Không có ghi chú từ khách hàng.",
@@ -2899,9 +2905,9 @@
         "back": "Quay lại chi tiết"
       },
       "timeNotice": {
-        "noShowBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh): Theo đồng hồ hiện tại, lịch hẹn này chưa đến giờ bắt đầu ({slotRange}). Vui lòng kiểm tra kỹ trước khi đánh dấu Không đến.",
-        "completeBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh): Theo đồng hồ hiện tại, lịch hẹn này chưa bắt đầu ({slotRange}). Vui lòng kiểm tra kỹ trước khi đánh dấu Hoàn thành.",
-        "completeBeforeEnd": "Lưu ý thời gian (Asia/Ho_Chi_Minh): Khung giờ hẹn chưa kết thúc ({slotRange}). Vui lòng xác nhận dịch vụ thực tế đã hoàn tất trước khi tiếp tục."
+        "noShowBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh) · BR-08: Theo đồng hồ hiện tại, lịch hẹn này chưa đến giờ bắt đầu ({slotRange}). Theo quy định BR-08, chỉ nên đánh dấu Không đến sau giờ bắt đầu hẹn; vui lòng kiểm tra kỹ trước khi tiếp tục.",
+        "completeBeforeStart": "Lưu ý thời gian (Asia/Ho_Chi_Minh) · BR-08: Theo đồng hồ hiện tại, lịch hẹn này chưa bắt đầu ({slotRange}). Theo quy định BR-08, chỉ nên đánh dấu Hoàn thành khi dịch vụ đã được thực hiện; vui lòng kiểm tra kỹ trước khi tiếp tục.",
+        "completeBeforeEnd": "Lưu ý thời gian (Asia/Ho_Chi_Minh) · BR-08: Khung giờ hẹn chưa kết thúc ({slotRange}). Theo quy định BR-08, vui lòng xác nhận dịch vụ thực tế đã hoàn tất trước khi tiếp tục."
       },
       "unknown": {
         "title": "Chưa xác nhận được kết quả từ máy chủ",
@@ -2985,13 +2991,13 @@
       "membershipRule": "Chỉ tài khoản PROVIDER_STAFF đang có liên kết ACTIVE với cơ sở mới xem và xử lý được lịch hẹn của cơ sở đó. Máy chủ kiểm tra quyền trên mọi yêu cầu.",
       "transitionsRule": "Chờ xác nhận → Đã xác nhận (yêu cầu cơ sở đã được Admin duyệt theo BR-01) hoặc Từ chối (tùy chọn lý do). Đã xác nhận → Hoàn thành hoặc Không đến (tùy chọn lý do). Không hủy đơn hoặc sửa trạng thái đã kết thúc.",
       "timingRule": "Giờ hẹn và nhật ký trạng thái hiển thị theo múi giờ Asia/Ho_Chi_Minh. Hệ thống hiển thị cảnh báo tư vấn khi đánh dấu Hoàn thành hoặc Không đến sớm hơn khung giờ hẹn; máy chủ là bên quyết định cuối cùng.",
-      "bookingProjectionRule": "Hiển thị tên khách hàng, thông tin thú cưng, giá chốt lúc đặt (bookedPrice), thời lượng hiện tại của dịch vụ và nhật ký trạng thái từ máy chủ. Email và số điện thoại khách hàng được máy chủ ẩn để bảo vệ PII.",
+      "bookingProjectionRule": "Hiển thị tên khách hàng, thông tin thú cưng, giá chốt lúc đặt, thời lượng hiện tại của dịch vụ và nhật ký trạng thái từ máy chủ. Email và số điện thoại khách hàng được máy chủ ẩn để bảo vệ PII.",
       "restrictedAreasRule": "Nhân viên không có quyền xem bảng tổng quan kinh doanh, quản lý hồ sơ cơ sở, dịch vụ, lịch khả dụng hoặc khu vực quản trị hệ thống.",
       "ownerPaymentRule": "Ghi nhận thanh toán và quản trị nhân sự thuộc quyền Chủ cơ sở."
     },
     "profile": {
       "page": {
-        "roleTab": "DÀNH CHO STAFF",
+        "roleTab": "DÀNH CHO NHÂN VIÊN",
         "title": "Hồ sơ cá nhân & Bảo mật",
         "description": "Cập nhật họ tên, số điện thoại cá nhân và quản lý mật khẩu, phiên đăng nhập cũng như thông báo đẩy.",
         "refresh": "Tải lại hồ sơ",
@@ -3029,7 +3035,7 @@
     },
     "services": {
       "page": {
-        "roleTab": "DÀNH CHO STAFF",
+        "roleTab": "DÀNH CHO NHÂN VIÊN",
         "title": "Dịch vụ cơ sở (chỉ xem)",
         "description": "Tra cứu danh mục dịch vụ đang cung cấp tại cơ sở bạn đang công tác để phục vụ tư vấn và xử lý lịch hẹn.",
         "refresh": "Làm mới",
@@ -3175,6 +3181,7 @@
         "retryLoad": "Thử tải lại",
         "empty": "Chưa có thú cưng đang sử dụng.",
         "addFirst": "Thêm hồ sơ đầu tiên",
+        "returnToProvider": "← Quay lại trang cơ sở vừa chọn",
         "privacy": "Hồ sơ thuộc tài khoản của bạn và được lưu trên máy chủ. Chưa hỗ trợ lưu ảnh thú cưng.",
         "mockTools": "Dữ liệu mô phỏng · Thử tải và lưu thất bại",
         "failLoad": "Lần tải tiếp theo thất bại",
@@ -4022,6 +4029,32 @@
       "openAction": "Xem chi tiết",
       "dismissLabel": "Đóng thông báo"
     },
+    "bookingTemplates": {
+      "BOOKING_CREATED": {
+        "title": "Yêu cầu đặt lịch mới",
+        "body": "Dịch vụ {serviceName} cho {petName} vào lúc {startTime} ngày {date} đang chờ cơ sở xác nhận."
+      },
+      "BOOKING_CONFIRMED": {
+        "title": "Lịch hẹn đã được xác nhận",
+        "body": "Lịch hẹn dịch vụ {serviceName} cho {petName} vào lúc {startTime} ngày {date} đã được cơ sở xác nhận."
+      },
+      "BOOKING_REJECTED": {
+        "title": "Lịch hẹn đã bị từ chối",
+        "body": "Lịch hẹn dịch vụ {serviceName} cho {petName} vào lúc {startTime} ngày {date} đã bị cơ sở từ chối."
+      },
+      "BOOKING_CANCELLED": {
+        "title": "Lịch hẹn đã bị hủy",
+        "body": "Lịch hẹn dịch vụ {serviceName} cho {petName} vào lúc {startTime} ngày {date} đã bị khách hàng hủy."
+      },
+      "BOOKING_COMPLETED": {
+        "title": "Lịch hẹn đã hoàn thành",
+        "body": "Lịch hẹn dịch vụ {serviceName} cho {petName} vào lúc {startTime} ngày {date} đã hoàn thành. Bạn có thể gửi đánh giá ngay bây giờ."
+      },
+      "BOOKING_NO_SHOW": {
+        "title": "Lịch hẹn được đánh dấu không đến",
+        "body": "Lịch hẹn dịch vụ {serviceName} cho {petName} vào lúc {startTime} ngày {date} đã được đánh dấu không đến."
+      }
+    },
     "errors": {
       "invalidRequest": "Yêu cầu thông báo chưa hợp lệ. Vui lòng tải lại và thử lại.",
       "sessionEnded": "Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.",
@@ -4039,6 +4072,7 @@
     "openDemo": "Mở bản minh họa đặt lịch",
     "filterDescription": "Kết hợp địa chỉ, giá dưới ngưỡng và đánh giá tối thiểu. Bộ lọc dịch vụ áp dụng theo contract của cơ sở.",
     "location": "Địa chỉ chứa",
+    "priceMin": "Giá từ (₫)",
     "priceBelow": "Giá dưới (₫)",
     "rating": "Đánh giá từ",
     "availableControl": "Còn chỗ · chưa hỗ trợ",
@@ -4101,6 +4135,7 @@
       "category": "Danh mục phải dùng ID thật từ API; mã mẫu cũ không được ánh xạ tự động.",
       "location": "Địa chỉ tối đa 100 ký tự và không chứa ký tự điều khiển.",
       "price": "Giá phải là số không âm, tối đa hai chữ số thập phân trong giới hạn API.",
+      "priceRange": "Giá từ phải nhỏ hơn giá dưới.",
       "rating": "Đánh giá phải từ 0 đến 5, tối đa hai chữ số thập phân.",
       "sort": "Cách sắp xếp không được hỗ trợ.",
       "page": "Trang phải là số nguyên từ 1 đến 1000."

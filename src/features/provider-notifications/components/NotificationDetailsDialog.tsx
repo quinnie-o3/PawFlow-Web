@@ -7,6 +7,7 @@ import {
   notificationIconKind,
   type InboxNotification,
 } from "@/features/notifications/model";
+import { localizeNotificationText } from "@/features/notifications/adapter";
 import { formatNotificationDateTime } from "../notificationLogic";
 import { NotificationIcon } from "./NotificationsList";
 import styles from "../notifications.module.css";
@@ -44,12 +45,15 @@ export default function NotificationDetailsDialog({
     notification,
     "PROVIDER_OWNER",
   );
+  const localized = localizeNotificationText(notification);
   const targetLabel = targetSummary(notification);
   const visitLabel =
     destination.kind === "available"
       ? destination.href === "/dashboard/bookings"
         ? liveCopy.visitBookings
-        : liveCopy.visitProfile
+        : destination.href.startsWith("/dashboard/reviews")
+          ? liveCopy.visitReviews
+          : liveCopy.visitProfile
       : null;
 
   return (
@@ -63,7 +67,7 @@ export default function NotificationDetailsDialog({
       <div className={styles.details}>
         <div className={styles.detailHeading}>
           <NotificationIcon kind={notificationIconKind(notification.type)} />
-          <h3>{notification.title}</h3>
+          <h3>{localized.title}</h3>
         </div>
         <span className={styles.readBadge}>
           <Check aria-hidden="true" size={14} />
@@ -98,10 +102,7 @@ export default function NotificationDetailsDialog({
             </div>
           )}
         </dl>
-        <p className={styles.detailBody}>{notification.body}</p>
-        {notification.target?.type === "REVIEW" && (
-          <p className={styles.help}>{liveCopy.reviewTempNote}</p>
-        )}
+        <p className={styles.detailBody}>{localized.body}</p>
         {destination.kind === "available" && visitLabel ? (
           <Link
             href={destination.href}

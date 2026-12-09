@@ -17,6 +17,7 @@ import {
 } from "../session/client";
 import { useSession } from "../session/SessionProvider";
 import { createAdminWorkspaceApi } from "../admin-workspace/liveApi";
+import { useAdminNameLookups } from "../admin-workspace/adminLookup";
 import { createAdminReviewsController } from "./adminReviewsLogic";
 
 export function useAdminReviews() {
@@ -121,6 +122,13 @@ export function useAdminReviews() {
     );
   }, [state.listState.data, state.selectedReviewId]);
 
+  const { providerNames, userNames } = useAdminNameLookups({
+    identity: state.boundary.identity,
+    canFetch: state.boundary.canFetch && state.forbiddenRoleState === "none",
+    includeProviders: true,
+    includeUsers: true,
+  });
+
   const handleRetrySession = useCallback(async () => {
     if (retryingSession) return;
     setRetryingSession(true);
@@ -146,6 +154,8 @@ export function useAdminReviews() {
     pendingUncertainList,
     pendingUncertainIds,
     feedback: state.feedback,
+    providerNames,
+    userNames,
     cooldownSeconds,
     retryingSession,
     setVisibilityFilter: controller.setVisibilityFilter,

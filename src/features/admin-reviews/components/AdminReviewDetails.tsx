@@ -7,6 +7,10 @@ import {
   type AdminReview,
 } from "../../admin-workspace/liveApi";
 import {
+  formatAdminEntityWithId,
+  type AdminEntityNameMap,
+} from "../../admin-workspace/adminLookup";
+import {
   ADMIN_REVIEW_VISIBILITY_META,
   formatAdminDateTime,
 } from "../../admin-workspace/adminLiveCommon";
@@ -29,6 +33,8 @@ export default function AdminReviewDetails({
   draftState,
   pendingUncertainEntry,
   feedback,
+  providerNames,
+  userNames,
   cooldownSeconds,
   locked,
   onRetryDetail,
@@ -43,6 +49,8 @@ export default function AdminReviewDetails({
   draftState: AdminReviewDraftState;
   pendingUncertainEntry: AdminReviewPendingEntry | null;
   feedback: AdminReviewFeedback | null;
+  providerNames?: AdminEntityNameMap;
+  userNames?: AdminEntityNameMap;
   cooldownSeconds: number;
   locked: boolean;
   onRetryDetail: () => void;
@@ -194,11 +202,30 @@ export default function AdminReviewDetails({
             </div>
             <div>
               <dt>{live.fields.customerId}</dt>
-              <dd className={styles.idTag}>#{record.booking.customerId}</dd>
+              <dd
+                className={
+                  userNames?.has(record.booking.customerId)
+                    ? undefined
+                    : styles.idTag
+                }
+              >
+                {formatAdminEntityWithId(record.booking.customerId, userNames)}
+              </dd>
             </div>
             <div>
               <dt>{live.fields.providerId}</dt>
-              <dd className={styles.idTag}>#{record.booking.providerId}</dd>
+              <dd
+                className={
+                  providerNames?.has(record.booking.providerId)
+                    ? undefined
+                    : styles.idTag
+                }
+              >
+                {formatAdminEntityWithId(
+                  record.booking.providerId,
+                  providerNames,
+                )}
+              </dd>
             </div>
             <div>
               <dt>{live.fields.serviceId}</dt>

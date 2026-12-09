@@ -6,6 +6,7 @@ import { useDebouncedSearch } from "../../../hooks/useDebouncedSearch";
 import { formatMessage, vi } from "../../../lib/locale";
 import { getPendingUncertain } from "../../../lib/auth/roleBoundary";
 import { getAdminErrorMessage } from "../../admin-workspace/liveApi";
+import { formatAdminEntityWithId } from "../../admin-workspace/adminLookup";
 import {
   ADMIN_REVIEW_VISIBILITY_META,
   formatAdminDateTime,
@@ -36,6 +37,8 @@ export default function AdminReviewsPage() {
     pendingUncertainList,
     pendingUncertainIds,
     feedback,
+    providerNames,
+    userNames,
     cooldownSeconds,
     retryingSession,
     setVisibilityFilter,
@@ -90,6 +93,7 @@ export default function AdminReviewsPage() {
     allRows,
     visibilityFilter,
     debouncedQuery,
+    { providerNames, userNames },
   );
   const isDialogBusy =
     draftState.phase === "submitting" || draftState.phase === "reconciling";
@@ -347,8 +351,16 @@ export default function AdminReviewsPage() {
                       <th scope="row">
                         #{review.bookingId}
                         <span className={styles.subText}>
-                          Cơ sở #{review.booking.providerId} · Khách #
-                          {review.booking.customerId}
+                          Cơ sở{" "}
+                          {formatAdminEntityWithId(
+                            review.booking.providerId,
+                            providerNames,
+                          )}{" "}
+                          · Khách{" "}
+                          {formatAdminEntityWithId(
+                            review.booking.customerId,
+                            userNames,
+                          )}
                         </span>
                       </th>
                       <td>
@@ -421,6 +433,8 @@ export default function AdminReviewsPage() {
             draftState={draftState}
             pendingUncertainEntry={selectedUncertain}
             feedback={feedback}
+            providerNames={providerNames}
+            userNames={userNames}
             cooldownSeconds={cooldownSeconds}
             locked={boundary.lockActions}
             onRetryDetail={() => void retryDetail()}

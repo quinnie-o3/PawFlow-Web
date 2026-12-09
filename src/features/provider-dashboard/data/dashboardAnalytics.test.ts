@@ -217,11 +217,41 @@ test("localizeDssAlert translates all 5 DSS codes to Vietnamese with dynamic con
 
   assert.match(localized[4].summary, /3,5/);
   assert.match(localized[4].summary, /4 đánh giá/);
-  assert.equal(localized[4].href, "/dashboard/reviews");
-  assert.ok(localized[4].actionLabel && localized[4].actionLabel.length > 0);
-  for (let i = 0; i < 4; i++) {
-    assert.equal(localized[i].href, undefined);
+  assert.deepEqual(
+    localized.map((item) => item.href),
+    [
+      "/dashboard/availability",
+      "/dashboard/services",
+      "/dashboard/services",
+      "/dashboard/customers",
+      "/dashboard/reviews",
+    ],
+  );
+  for (const item of localized) {
+    assert.ok(item.actionLabel && item.actionLabel.length > 0);
   }
+
+  // JS Date.toString() on PEAK_HOUR_DEMAND normalizes cleanly to DD/MM/YYYY without English leakage
+  const peakFromDateToString = localizeDssAlert(
+    {
+      code: "PEAK_HOUR_DEMAND",
+      severity: "WARNING",
+      message: "raw",
+      recommendation: "raw",
+      context: {
+        date: "Tue Nov 24 2026 00:00:00 GMT+0700 (Indochina Time)",
+        peakAcceptedBookings: 4,
+        totalAcceptedBookings: 5,
+        percentage: 80,
+      },
+    },
+    lookups,
+  );
+  assert.equal(peakFromDateToString.id, "PEAK_HOUR_DEMAND:2026-11-24");
+  assert.equal(peakFromDateToString.period, "24/11/2026");
+  assert.match(peakFromDateToString.summary, /24\/11\/2026/);
+  assert.ok(!peakFromDateToString.summary.includes("GMT"));
+  assert.ok(!peakFromDateToString.summary.includes("Indochina"));
 });
 
 test("buildPrioritySummary and buildBookingRequestsPreview derive live counts and newest pending ordering", () => {

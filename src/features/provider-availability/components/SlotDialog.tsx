@@ -19,6 +19,7 @@ import {
   getDayOfWeekLabel,
   hasSlotDraftChanges,
   hasSlotStarted,
+  isServiceAvailableForNewSlot,
   isSlotScheduleLocked,
   localDate,
   resolveSlotService,
@@ -81,12 +82,16 @@ export default function SlotDialog({
   const statusesLocale = vi.provider.availability.statuses;
 
   const isEdit = editor.mode === "edit" && slot !== null;
-  const activeServices = services.filter((item) => item.status === "ACTIVE");
+  const activeServices = services.filter(isServiceAvailableForNewSlot);
   const resolvedExistingService = slot ? resolveSlotService(slot, services) : null;
+  const existingServiceFromList = slot
+    ? services.find((item) => item.id === slot.serviceId) ?? null
+    : null;
   const showInactiveCurrentOption =
     isEdit &&
     resolvedExistingService !== null &&
-    resolvedExistingService.status !== "ACTIVE";
+    (resolvedExistingService.status !== "ACTIVE" ||
+      existingServiceFromList?.category?.status === "INACTIVE");
 
   const selectedService =
     services.find((item) => item.id === editor.draft.serviceId) ??

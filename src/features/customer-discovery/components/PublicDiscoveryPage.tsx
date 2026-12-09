@@ -8,7 +8,7 @@ import DiscoveryIntro from "../../discovery-shell/components/DiscoveryIntro";
 import CatalogImage from "../../customer-catalog/components/CatalogImage";
 import { formatPrice } from "../../customer-catalog/catalogLogic";
 import { PublicError, Pagination } from "../../public-catalog/Feedback";
-import { publicDetailHref } from "../../public-catalog/query";
+import { priceMinor, publicDetailHref } from "../../public-catalog/query";
 import { usePublicDiscovery } from "../hooks/usePublicDiscovery";
 import shell from "../../discovery-shell/shell.module.css";
 import styles from "../discovery.module.css";
@@ -33,7 +33,7 @@ function getFocusableControls(root: HTMLElement): HTMLElement[] {
 
 function Filters({ state, close }: { state: ReturnType<typeof usePublicDiscovery>; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), title = useId(), description = useId(), t = vi.publicCatalog;
-  const [location, setLocation] = useState(state.query.location), [price, setPrice] = useState(state.query.maxPrice), [rating, setRating] = useState(state.query.minRating);
+  const [location, setLocation] = useState(state.query.location), [minPrice, setMinPrice] = useState(state.query.minPrice), [price, setPrice] = useState(state.query.maxPrice), [rating, setRating] = useState(state.query.minRating), [priceError, setPriceError] = useState<string | null>(null);
   useEffect(() => { const trigger = document.activeElement, overflow = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden"; const node = dialog.current; node?.showModal(); node?.querySelector<HTMLInputElement>("input")?.focus(); return () => { document.documentElement.style.overflow = overflow; node?.close(); if (trigger instanceof HTMLElement && trigger.isConnected && trigger !== document.body) trigger.focus(); }; }, []);
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby={title} aria-describedby={description} onCancel={e => { e.preventDefault(); close(); }} onKeyDown={event => {
     if (event.key !== "Tab") return;
@@ -45,11 +45,30 @@ function Filters({ state, close }: { state: ReturnType<typeof usePublicDiscovery
     const next = idx === -1 ? (event.shiftKey ? controls.length - 1 : 0) : (idx + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
     controls[next]?.focus();
   }}>
-    <form onSubmit={e => { e.preventDefault(); state.apply({ location, maxPrice: price, minRating: rating }); close(); }}>
+    <form onSubmit={e => {
+      e.preventDefault();
+      const trimmedMin = minPrice.trim();
+      const trimmedMax = price.trim();
+      const minMinor = trimmedMin ? priceMinor(trimmedMin) : null;
+      const maxMinor = trimmedMax ? priceMinor(trimmedMax) : null;
+      if ((trimmedMin && minMinor === null) || (trimmedMax && maxMinor === null)) {
+        setPriceError(t.issues.price);
+        return;
+      }
+      if (minMinor !== null && maxMinor !== null && minMinor >= maxMinor) {
+        setPriceError(t.issues.priceRange);
+        return;
+      }
+      setPriceError(null);
+      state.apply({ location, minPrice: trimmedMin, maxPrice: trimmedMax, minRating: rating });
+      close();
+    }}>
       <div className={styles.dialogHeading}><h2 id={title}>{vi.discovery.filters.title}</h2><button type="button" onClick={close} aria-label={vi.discovery.filters.close}><X aria-hidden="true" /></button></div>
       <p id={description}>{t.filterDescription}</p>
       <label className={styles.publicField}>{t.location}<input value={location} onChange={e => setLocation(e.target.value)} /></label>
-      <label className={styles.publicField}>{t.priceBelow}<input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></label>
+      <label className={styles.publicField}>{t.priceMin}<input inputMode="decimal" value={minPrice} onChange={e => { setMinPrice(e.target.value); if (priceError) setPriceError(null); }} /></label>
+      <label className={styles.publicField}>{t.priceBelow}<input inputMode="decimal" value={price} onChange={e => { setPrice(e.target.value); if (priceError) setPriceError(null); }} /></label>
+      {priceError && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">{priceError}</div>}
       <label className={styles.publicField}>{t.rating}<input inputMode="decimal" value={rating} onChange={e => setRating(e.target.value)} /></label>
       <button type="button" className={styles.preset} disabled>{t.availableControl}</button><p>{t.availableReason}</p>
       <button type="submit" className={styles.preset}>{t.apply}</button><button type="button" className={styles.preset} onClick={() => { state.reset(); close(); }}>{vi.discovery.filters.reset}</button>
@@ -71,7 +90,7 @@ export default function PublicDiscoveryPage() {
     {categories.status === "error" && <PublicError {...categories} onRetry={state.categories.retry} />}
     {state.query.categoryId && categories.status === "ready" && !categories.data.some(c => c.id === state.query.categoryId) && <p role="status">{t.categoryMissing} <button type="button" onClick={() => state.apply({ categoryId: "" })}>{t.removeCondition}</button></p>}
     <div className={styles.searchRow}><label className={styles.search}><Search aria-hidden="true" size={20} /><span className={styles.srOnly}>{t.searchLabel}</span><input type="search" aria-label={t.searchLabel} placeholder={t.searchLabel} value={state.input} onChange={e => state.setSearch(e.target.value)} onCompositionStart={() => state.composition(true)} onCompositionEnd={e => { state.setSearch(e.currentTarget.value); state.composition(false); }} /></label><button type="button" className={styles.filterButton} onClick={() => setFilters(true)}><SlidersHorizontal aria-hidden="true" size={18} />{vi.discovery.toolbar.filters}</button></div>
-    <div className={styles.summaryRow}><p>{[state.query.location, state.query.maxPrice && `${t.priceBelow}: ${state.query.maxPrice} ₫`, state.query.minRating && `${t.rating}: ${state.query.minRating}`].filter(Boolean).join(" · ") || t.allConditions}</p><button type="button" onClick={state.reset}>{vi.common.actions.reset}</button><label>{vi.discovery.toolbar.sort}<select value={state.query.sort} onChange={e => state.apply({ sort: e.target.value })}><option value="newest">{t.newest}</option><option value="rating_desc">{vi.discovery.toolbar.rating}</option><option value="price_asc">{t.priceAsc}</option><option value="price_desc">{t.priceDesc}</option>{!["newest", "rating_desc", "price_asc", "price_desc"].includes(state.query.sort) && <option value={state.query.sort}>{t.invalidSort}</option>}</select></label></div>
+    <div className={styles.summaryRow}><p>{[state.query.location, state.query.minPrice && `${t.priceMin}: ${state.query.minPrice} ₫`, state.query.maxPrice && `${t.priceBelow}: ${state.query.maxPrice} ₫`, state.query.minRating && `${t.rating}: ${state.query.minRating}`].filter(Boolean).join(" · ") || t.allConditions}</p><button type="button" onClick={state.reset}>{vi.common.actions.reset}</button><label>{vi.discovery.toolbar.sort}<select value={state.query.sort} onChange={e => state.apply({ sort: e.target.value })}><option value="newest">{t.newest}</option><option value="rating_desc">{vi.discovery.toolbar.rating}</option><option value="price_asc">{t.priceAsc}</option><option value="price_desc">{t.priceDesc}</option>{!["newest", "rating_desc", "price_asc", "price_desc"].includes(state.query.sort) && <option value={state.query.sort}>{t.invalidSort}</option>}</select></label></div>
     {state.notices.length > 0 && <p role="status">{t.canonicalNotice}</p>}
     {state.issues.length > 0 && <div role="alert" className={styles.feedback}><p>{state.issues.map(issue => t.issues[issue as keyof typeof t.issues]).join(" ")}</p>{state.issues.includes("available") && <button type="button" onClick={() => state.removeCondition("available")}>{t.removeAvailable}</button>}{state.issues.includes("duplicate") && <button type="button" onClick={state.deduplicate}>{t.keepFirst}</button>}<button type="button" onClick={state.reset}>{vi.discovery.search.reset}</button></div>}
     <div role="status" aria-live="polite" className={styles.resultStatus}>{state.searching ? vi.discovery.search.waiting : resource.status === "loading" ? vi.discovery.search.loading : resource.status === "ready" ? `${resource.data.meta.totalItems} ${t.providers} · ${t.page} ${resource.data.meta.page}/${resource.data.meta.totalPages || 1}` : ""}</div>

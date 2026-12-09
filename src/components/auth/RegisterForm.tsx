@@ -5,18 +5,43 @@ import { vi, formatMessage, formatMessageParts } from "@/lib/locale";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRegisterCustomer } from "@/features/auth/hooks/useRegisterCustomer";
 import { useTurnstileProtectedSubmit } from "@/features/auth/hooks/useTurnstileProtectedSubmit";
 import { describeSubmitBlock } from "@/features/auth/turnstile/protectedSubmit";
 import { TURNSTILE_ACTIONS } from "@/features/auth/turnstile/turnstileConfig";
+import { sanitizeNextPath } from "@/features/session/routeAccess";
 import AuthSessionNotice from "@/features/session/AuthSessionNotice";
 import { useSession } from "@/features/session/SessionProvider";
 import AuthInput from "./AuthInput";
 import TurnstileField from "./TurnstileField";
 
+function subscribeLocationSearch(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function getClientLocationSearch() {
+  return window.location.search;
+}
+
+function getServerLocationSearch() {
+  return "";
+}
+
 export default function RegisterForm() {
   const router = useRouter();
+  const locationSearch = useSyncExternalStore(
+    subscribeLocationSearch,
+    getClientLocationSearch,
+    getServerLocationSearch,
+  );
+  const safeNext = sanitizeNextPath(
+    new URLSearchParams(locationSearch).get("next"),
+  );
+  const loginHref = safeNext
+    ? `/login?next=${encodeURIComponent(safeNext)}`
+    : "/login";
   const sessionState = useSession();
   const activeSession = !!sessionState.session?.user || sessionState.status === "error" || sessionState.status === "pending";
   const { error, setError, isSubmitting, submitRegistration } = useRegisterCustomer();
@@ -92,7 +117,16 @@ export default function RegisterForm() {
           turnstileToken,
         }),
       );
-      router.push("/register/verify-email");
+      const nextParam = sanitizeNextPath(
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("next")
+          : null,
+      );
+      router.push(
+        nextParam
+          ? `/register/verify-email?next=${encodeURIComponent(nextParam)}`
+          : "/register/verify-email",
+      );
     } catch (submitError) {
       // Request errors are exposed by the hook; blocked submissions (no token, cooldown) are explained here.
       const blocked = describeSubmitBlock(submitError);
@@ -180,7 +214,7 @@ export default function RegisterForm() {
           {isBusy ? vi.auth.register.submitting : turnstile.cooldownSeconds > 0 ? formatMessage(vi.auth.turnstile.retryIn, { seconds: turnstile.cooldownSeconds }) : vi.auth.register.continue}
         </button>
         <p id="register-form-error" role={formError ? "alert" : undefined} aria-live="polite" className="min-h-[18px] text-center text-[12px] leading-[18px] text-red-700">{formError}</p>
-        <p className="text-center text-[16px] leading-[22px] text-[var(--text-secondary)]">{formatMessageParts(vi.auth.register.loginPrompt, { loginLink: <Link key="login" href="/login" className="hover:text-[var(--accent-hover)] hover:underline">{vi.auth.login.submit}</Link> })}</p>
+        <p className="text-center text-[16px] leading-[22px] text-[var(--text-secondary)]">{formatMessageParts(vi.auth.register.loginPrompt, { loginLink: <Link key="login" href={loginHref} className="hover:text-[var(--accent-hover)] hover:underline">{vi.auth.login.submit}</Link> })}</p>
       </div>
     </form>
   );

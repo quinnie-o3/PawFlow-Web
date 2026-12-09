@@ -1,11 +1,41 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSession } from "./SessionProvider";
 import { apiMessage, bffRequest } from "./client";
+import { resolvePostLoginPath, sanitizeNextPath } from "./routeAccess";
 import { ApiError, isRequestCancelled } from "../../lib/api/errors";
-export default function VerificationResend() {
+
+function subscribeLocationSearch(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function getClientLocationSearch() {
+  return window.location.search;
+}
+
+function getServerLocationSearch() {
+  return "";
+}
+
+export default function VerificationResend({
+  showNavigationLink = false,
+}: {
+  showNavigationLink?: boolean;
+} = {}) {
   const session = useSession();
+  const locationSearch = useSyncExternalStore(
+    subscribeLocationSearch,
+    getClientLocationSearch,
+    getServerLocationSearch,
+  );
+  const safeNext = sanitizeNextPath(
+    new URLSearchParams(locationSearch).get("next"),
+  );
+  const loginHref = safeNext
+    ? `/login?next=${encodeURIComponent(safeNext)}`
+    : "/login";
   const [feedback, setFeedback] = useState<{
       tone: "status" | "error";
       text: string;
@@ -24,12 +54,39 @@ export default function VerificationResend() {
     return <p role="status">Đang xác minh phiên…</p>;
   if (!session.session?.user)
     return (
-      <p>
-        Đăng nhập để gửi lại email xác minh.{" "}
-        <Link href="/login">Đăng nhập</Link>
-      </p>
+      <div className="space-y-3">
+        <p>
+          Đăng nhập để gửi lại email xác minh.{" "}
+          <Link href={loginHref}>Đăng nhập</Link>
+        </p>
+        {showNavigationLink && (
+          <Link
+            className="inline-block text-[var(--accent-hover)] underline"
+            href={loginHref}
+          >
+            Về trang đăng nhập
+          </Link>
+        )}
+      </div>
     );
-  if (session.session.user.emailVerified) return <p>Email đã được xác minh.</p>;
+  const continueHref = resolvePostLoginPath(session.session.user.role, safeNext);
+  const continueLabel = safeNext
+    ? "Tiếp tục tới trang vừa chọn"
+    : "Tiếp tục sử dụng tài khoản";
+  if (session.session.user.emailVerified)
+    return (
+      <div className="space-y-3">
+        <p>Email đã được xác minh.</p>
+        {showNavigationLink && (
+          <Link
+            className="inline-block text-[var(--accent-hover)] underline"
+            href={continueHref}
+          >
+            {continueLabel}
+          </Link>
+        )}
+      </div>
+    );
   async function resend() {
     if (lock.current || seconds) return;
     lock.current = true;
@@ -84,6 +141,16 @@ export default function VerificationResend() {
         >
           {feedback.text}
         </p>
+      )}
+      {showNavigationLink && (
+        <div>
+          <Link
+            className="inline-block text-[var(--accent-hover)] underline"
+            href={continueHref}
+          >
+            {continueLabel}
+          </Link>
+        </div>
       )}
     </div>
   );

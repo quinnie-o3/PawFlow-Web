@@ -5,19 +5,46 @@ import { vi, formatMessage, formatMessageParts } from "@/lib/locale";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLoginCustomer } from "@/features/auth/hooks/useLoginCustomer";
 import { useTurnstileProtectedSubmit } from "@/features/auth/hooks/useTurnstileProtectedSubmit";
 import { describeSubmitBlock } from "@/features/auth/turnstile/protectedSubmit";
 import { TURNSTILE_ACTIONS } from "@/features/auth/turnstile/turnstileConfig";
-import { resolvePostLoginPath } from "@/features/session/routeAccess";
+import {
+  resolvePostLoginPath,
+  sanitizeNextPath,
+} from "@/features/session/routeAccess";
 import AuthSessionNotice from "@/features/session/AuthSessionNotice";
 import { useSession } from "@/features/session/SessionProvider";
 import AuthInput from "./AuthInput";
 import TurnstileField from "./TurnstileField";
 
+function subscribeLocationSearch(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function getClientLocationSearch() {
+  return window.location.search;
+}
+
+function getServerLocationSearch() {
+  return "";
+}
+
 export default function LoginForm() {
   const router = useRouter();
+  const locationSearch = useSyncExternalStore(
+    subscribeLocationSearch,
+    getClientLocationSearch,
+    getServerLocationSearch,
+  );
+  const safeNext = sanitizeNextPath(
+    new URLSearchParams(locationSearch).get("next"),
+  );
+  const registerHref = safeNext
+    ? `/register?next=${encodeURIComponent(safeNext)}`
+    : "/register";
   const sessionState = useSession();
   const activeSession = !!sessionState.session?.user || sessionState.status === "error" || sessionState.status === "pending";
   const { error, setError, isSubmitting, submitLogin } = useLoginCustomer();
@@ -131,7 +158,7 @@ export default function LoginForm() {
           {isBusy ? vi.auth.login.submitting : turnstile.cooldownSeconds > 0 ? formatMessage(vi.auth.turnstile.retryIn, { seconds: turnstile.cooldownSeconds }) : vi.auth.login.submit}
         </button>
         <p id="login-form-error" role={error ? "alert" : undefined} aria-live="polite" className="min-h-[18px] text-center text-[12px] leading-[18px] text-red-700">{error}</p>
-        <p className="mt-2.5 text-[16px] leading-[22px] text-[var(--text-secondary)]">{formatMessageParts(vi.auth.login.registerPrompt, { registerLink: <Link key="register" href="/register" className="hover:text-[var(--accent-hover)] hover:underline">{vi.auth.login.registerNow}</Link> })}</p>
+        <p className="mt-2.5 text-[16px] leading-[22px] text-[var(--text-secondary)]">{formatMessageParts(vi.auth.login.registerPrompt, { registerLink: <Link key="register" href={registerHref} className="hover:text-[var(--accent-hover)] hover:underline">{vi.auth.login.registerNow}</Link> })}</p>
       </div>
     </form>
   );

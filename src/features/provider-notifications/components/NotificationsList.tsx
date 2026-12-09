@@ -14,6 +14,7 @@ import {
   notificationIconKind,
   type InboxNotification,
 } from "@/features/notifications/model";
+import { localizeNotificationText } from "@/features/notifications/adapter";
 import { formatNotificationDateTime } from "../notificationLogic";
 import type { NotificationKind } from "../types";
 import styles from "../notifications.module.css";
@@ -84,7 +85,9 @@ export default function NotificationsList({
 
   return (
     <ul className={styles.list} aria-label={liveCopy.listLabel}>
-      {notifications.map((item) => (
+      {notifications.map((item) => {
+        const localized = localizeNotificationText(item);
+        return (
         <li
           key={item.id}
           className={`${styles.row} ${item.readAt === null ? styles.unread : styles.read}`}
@@ -93,7 +96,7 @@ export default function NotificationsList({
           <NotificationIcon kind={notificationIconKind(item.type)} />
           <div className={styles.message}>
             <div className={styles.messageHeading}>
-              <h3>{item.title}</h3>
+              <h3>{localized.title}</h3>
               <span className={styles.readBadge}>
                 {item.readAt === null ? (
                   <Circle aria-hidden="true" size={8} fill="currentColor" />
@@ -105,7 +108,7 @@ export default function NotificationsList({
                   : vi.provider.notifications.status.read}
               </span>
             </div>
-            <p className={styles.body}>{item.body}</p>
+            <p className={styles.body}>{localized.body}</p>
             <time dateTime={item.createdAt}>
               {formatMessage(vi.provider.notifications.list.dateTime, {
                 dateTime: formatNotificationDateTime(item.createdAt),
@@ -119,7 +122,7 @@ export default function NotificationsList({
               disabled={disabled}
               aria-label={formatMessage(
                 vi.provider.notifications.list.detailLabel,
-                { notificationId: item.id, title: item.title },
+                { notificationId: item.id, title: localized.title },
               )}
               onClick={() => onOpen(item.id)}
               data-testid={`provider-open-${item.id}`}
@@ -145,7 +148,8 @@ export default function NotificationsList({
             )}
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

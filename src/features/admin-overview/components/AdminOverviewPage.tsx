@@ -99,7 +99,7 @@ export function AdminOverviewView({
           <p>{live.priorityDescription}</p>
         </div>
         <div>
-          <Link href="/admin/providers" prefetch={false}>
+          <Link href="/admin/providers?status=PENDING" prefetch={false}>
             {t.viewProfiles}
           </Link>
           <Link href="/admin/users" prefetch={false}>
@@ -211,7 +211,7 @@ export function AdminOverviewView({
               </p>
             )}
             <Link
-              href="/admin/providers"
+              href="/admin/providers?status=PENDING"
               prefetch={false}
               className={styles.textButton}
             >
@@ -309,7 +309,7 @@ export function AdminOverviewView({
                       </td>
                       <td>
                         <Link
-                          href="/admin/providers"
+                          href="/admin/providers?status=PENDING"
                           prefetch={false}
                           className={styles.textButton}
                         >

@@ -8,6 +8,10 @@ import {
   type AdminComplaint,
 } from "../../admin-workspace/liveApi";
 import {
+  formatAdminEntityWithId,
+  type AdminEntityNameMap,
+} from "../../admin-workspace/adminLookup";
+import {
   ADMIN_COMPLAINT_STATUS_META,
   formatAdminDateTime,
 } from "../../admin-workspace/adminLiveCommon";
@@ -30,6 +34,7 @@ export default function AdminComplaintDetails({
   draftState,
   pendingUncertainEntry,
   feedback,
+  userNames,
   cooldownSeconds,
   locked,
   onRetryDetail,
@@ -45,6 +50,7 @@ export default function AdminComplaintDetails({
   draftState: AdminComplaintDraftState;
   pendingUncertainEntry: AdminComplaintPendingEntry | null;
   feedback: AdminComplaintFeedback | null;
+  userNames?: AdminEntityNameMap;
   cooldownSeconds: number;
   locked: boolean;
   onRetryDetail: () => void;
@@ -184,7 +190,13 @@ export default function AdminComplaintDetails({
             </div>
             <div>
               <dt>{live.fields.createdBy}</dt>
-              <dd className={styles.idTag}>#{record.createdBy}</dd>
+              <dd
+                className={
+                  userNames?.has(record.createdBy) ? undefined : styles.idTag
+                }
+              >
+                {formatAdminEntityWithId(record.createdBy, userNames)}
+              </dd>
             </div>
             <div>
               <dt>{live.fields.reason}</dt>
@@ -198,8 +210,16 @@ export default function AdminComplaintDetails({
             </div>
             <div>
               <dt>{live.fields.resolvedBy}</dt>
-              <dd className={styles.idTag}>
-                {record.resolvedBy ? `#${record.resolvedBy}` : emptyValue}
+              <dd
+                className={
+                  record.resolvedBy && userNames?.has(record.resolvedBy)
+                    ? undefined
+                    : styles.idTag
+                }
+              >
+                {record.resolvedBy
+                  ? formatAdminEntityWithId(record.resolvedBy, userNames)
+                  : emptyValue}
               </dd>
             </div>
             <div>
