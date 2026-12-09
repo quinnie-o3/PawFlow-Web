@@ -227,3 +227,65 @@ test("BookingDetailsDialog renders uncertain reconcile button exactly once when 
   const matches = html.match(/Kiểm tra lại với máy chủ/g) ?? [];
   assert.equal(matches.length, 1);
 });
+
+test("BookingDetailsDialog renders SimulatedPaymentPanel for COMPLETED bookings even when provider is SUSPENDED", () => {
+  const completedBooking = makeDetail({ status: "COMPLETED" });
+  const html = renderToStaticMarkup(
+    <BookingDetailsDialog
+      bookingId={completedBooking.id}
+      facilityName="PawCare Suspended Studio"
+      summaryBooking={completedBooking}
+      detailState={{
+        identity: "gen-1:30:PROVIDER_OWNER",
+        bookingId: completedBooking.id,
+        status: "ready",
+        detail: completedBooking,
+        error: null,
+      }}
+      permissions={getProviderLifecyclePermissions("SUSPENDED")}
+      draftState={{
+        identity: "gen-1:30:PROVIDER_OWNER",
+        bookingId: completedBooking.id,
+        action: null,
+        reason: "",
+        openedAtMs: null,
+        phase: "idle",
+        error: null,
+        reconcileError: null,
+      }}
+      feedback={null}
+      cooldownSeconds={0}
+      locked={false}
+      onRetryDetail={() => {}}
+      onReloadList={() => {}}
+      onBeginAction={() => {}}
+      onCancelAction={() => {}}
+      onReasonChange={() => {}}
+      onSubmitAction={() => {}}
+      onReconcileUnknown={() => {}}
+      payment={{
+        id: "9007199254740999",
+        bookingId: completedBooking.id,
+        amount: "350000.00",
+        method: "QR",
+        paymentStatus: "PAID",
+        paidAt: "2026-11-25T04:00:00.000Z",
+        createdAt: "2026-11-25T04:00:00.000Z",
+        updatedAt: "2026-11-25T04:00:00.000Z",
+      }}
+      onSubmitPayment={() => {}}
+      onReconcilePayment={() => {}}
+      onRetryPayments={() => {}}
+      onClose={() => {}}
+    />,
+  );
+
+  assert.match(html, /Thanh toán mô phỏng/);
+  assert.match(html, /PAWFLOW #90071992547409951/);
+  assert.match(html, /<svg[^>]*viewBox="0 0 21 21"/);
+  assert.match(html, /Đã thanh toán/);
+  assert.doesNotMatch(
+    html,
+    /<button[^>]*disabled=""[^>]*>Cập nhật thanh toán<\/button>/,
+  );
+});

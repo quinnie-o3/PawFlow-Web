@@ -86,9 +86,30 @@ function isProviderReviewPath(path: string): boolean {
   return respond !== null && validBigIntId(respond[1]);
 }
 
+function isProviderPaymentPath(path: string): boolean {
+  if (path === "payments/provider") return true;
+  const byBooking = /^payments\/provider\/booking\/([1-9]\d{0,18})$/.exec(path);
+  return byBooking !== null && validBigIntId(byBooking[1]);
+}
+
+function isProviderStaffPath(path: string): boolean {
+  if (path === "providers/staff") return true;
+  const detail = /^providers\/staff\/([1-9]\d{0,18})$/.exec(path);
+  return detail !== null && validBigIntId(detail[1]);
+}
+
+function isProviderStaffBodylessDelete(path: string, method: string): boolean {
+  if (method !== "DELETE") return false;
+  const detail = /^providers\/staff\/([1-9]\d{0,18})$/.exec(path);
+  return detail !== null && validBigIntId(detail[1]);
+}
+
 function isProviderPath(path: string): boolean {
   if (isProviderReviewPath(path)) return true;
+  if (isProviderPaymentPath(path)) return true;
+  if (isProviderStaffPath(path)) return true;
   if (
+    path === "providers" ||
     path === "providers/me" ||
     path === "providers/working-hours" ||
     path === "services" ||
@@ -141,6 +162,10 @@ const BOOKING_STATUSES_SET = new Set([
   "CANCELLED",
   "NO_SHOW",
 ]);
+const PAYMENT_STATUSES_SET = new Set(["UNPAID", "PAID", "FAILED"]);
+const PAYMENT_METHODS_SET = new Set(["CASH", "QR", "BANK_TRANSFER", "OTHER"]);
+const PROVIDER_STAFF_STATUSES_SET = new Set(["ACTIVE", "INACTIVE"]);
+const PAYMENT_AMOUNT_PATTERN = /^\d{1,10}\.\d{2}$/;
 const PROVIDER_REVIEW_VISIBILITY_FILTERS = new Set([
   "all",
   "visible",
@@ -684,6 +709,145 @@ function validateAdminComplaintActionBody(
   return { adminNote: trimmed === "" ? null : trimmed };
 }
 
+function validateUpsertPaymentBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["paymentStatus", "method"], "INVALID_INPUT");
+  if (
+    typeof body.paymentStatus !== "string" ||
+    !PAYMENT_STATUSES_SET.has(body.paymentStatus)
+  ) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const out: Record<string, unknown> = { paymentStatus: body.paymentStatus };
+  if (Object.hasOwn(body, "method") && body.method !== undefined) {
+    if (body.method === null) {
+      out.method = null;
+    } else if (
+      typeof body.method === "string" &&
+      PAYMENT_METHODS_SET.has(body.method)
+    ) {
+      out.method = body.method;
+    } else {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+  }
+  return out;
+}
+
+function validateCreateProviderBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(
+    body,
+    ["businessName", "address", "phone", "description"],
+    "INVALID_INPUT",
+  );
+  if (
+    typeof body.businessName !== "string" ||
+    body.businessName.includes("\u0000")
+  ) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const businessName = body.businessName.trim();
+  if (businessName.length < 2 || businessName.length > 200) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  if (typeof body.address !== "string" || body.address.includes("\u0000")) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const address = body.address.trim();
+  if (address.length < 5) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const out: Record<string, unknown> = { businessName, address };
+  if (Object.hasOwn(body, "phone") && body.phone !== undefined) {
+    if (typeof body.phone !== "string" || body.phone.includes("\u0000")) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+    const phone = body.phone.trim();
+    if (phone.length > 20) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+    if (phone !== "") {
+      out.phone = phone;
+    }
+  }
+  if (Object.hasOwn(body, "description") && body.description !== undefined) {
+    if (
+      typeof body.description !== "string" ||
+      body.description.includes("\u0000")
+    ) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+    const description = body.description.trim();
+    if (description !== "") {
+      out.description = description;
+    }
+  }
+  return out;
+}
+
+function validateCreateProviderStaffBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["userId", "position"], "INVALID_INPUT");
+  if (typeof body.userId !== "string" || !validBigIntId(body.userId)) {
+    throw new ApiError("http", 400, "INVALID_INPUT");
+  }
+  const out: Record<string, unknown> = { userId: body.userId };
+  if (Object.hasOwn(body, "position") && body.position !== undefined) {
+    if (body.position === null) {
+      out.position = null;
+    } else if (
+      typeof body.position !== "string" ||
+      body.position.includes("\u0000")
+    ) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    } else {
+      const trimmed = body.position.trim();
+      if (trimmed.length > 100) {
+        throw new ApiError("http", 400, "INVALID_INPUT");
+      }
+      out.position = trimmed === "" ? null : trimmed;
+    }
+  }
+  return out;
+}
+
+function validateUpdateProviderStaffBody(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  allowedFields(body, ["position", "status"], "INVALID_INPUT");
+  const out: Record<string, unknown> = {};
+  if (Object.hasOwn(body, "position") && body.position !== undefined) {
+    if (body.position === null) {
+      out.position = null;
+    } else if (
+      typeof body.position !== "string" ||
+      body.position.includes("\u0000")
+    ) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    } else {
+      const trimmed = body.position.trim();
+      if (trimmed.length > 100) {
+        throw new ApiError("http", 400, "INVALID_INPUT");
+      }
+      out.position = trimmed === "" ? null : trimmed;
+    }
+  }
+  if (Object.hasOwn(body, "status") && body.status !== undefined) {
+    if (
+      typeof body.status !== "string" ||
+      !PROVIDER_STAFF_STATUSES_SET.has(body.status)
+    ) {
+      throw new ApiError("http", 400, "INVALID_INPUT");
+    }
+    out.status = body.status;
+  }
+  return out;
+}
+
 // Exact public PawFlow-API booking exception messages mapped to stable machine
 // codes so BFF error responses stay sanitized without losing conflict semantics.
 const BOOKING_ERROR_CODES: Readonly<
@@ -825,6 +989,12 @@ const PROVIDER_ERROR_CODES: Readonly<
     "startTime must be earlier than endTime": "INVALID_TIME_RANGE",
     "The reporting period start date must not be after the end date":
       "INVALID_DATE_RANGE",
+    "Provider owner cannot be added as provider staff":
+      "STAFF_OWNER_SELF_FORBIDDEN",
+    "Only active user accounts can be assigned as provider staff":
+      "STAFF_USER_INACTIVE",
+    "Inactive user account cannot be activated as provider staff":
+      "STAFF_USER_INACTIVE",
   },
   "403": {
     "A SUSPENDED provider cannot update its profile":
@@ -849,6 +1019,10 @@ const PROVIDER_ERROR_CODES: Readonly<
     "Availability slot not found": "SLOT_NOT_FOUND",
     "Booking not found": "BOOKING_NOT_FOUND",
     "Review not found": "REVIEW_NOT_FOUND",
+    "Payment record was not found for this booking": "PAYMENT_NOT_FOUND",
+    "Provider staff record not found": "STAFF_NOT_FOUND",
+    "User account not found": "USER_NOT_FOUND",
+    "Staff user account not found": "STAFF_USER_NOT_FOUND",
   },
   "409": {
     "This working-hour entry already exists": "WORKING_HOUR_DUPLICATE",
@@ -864,6 +1038,15 @@ const PROVIDER_ERROR_CODES: Readonly<
       "NO_RESERVED_CAPACITY",
     "Hidden reviews cannot be responded to": "REVIEW_HIDDEN",
     "Review already has a response": "REVIEW_ALREADY_RESPONDED",
+    "Payment status can only be managed for completed bookings":
+      "PAYMENT_BOOKING_NOT_COMPLETED",
+    "A payment record already exists for this booking": "PAYMENT_DUPLICATE",
+    "Provider profile already exists for this account":
+      "PROVIDER_ALREADY_EXISTS",
+    "Only customer accounts can be assigned as provider staff":
+      "STAFF_USER_NOT_CUSTOMER",
+    "This user is already associated with a provider": "STAFF_ALREADY_ASSIGNED",
+    "User account has an incompatible role": "STAFF_ROLE_INCOMPATIBLE",
   },
 };
 
@@ -1494,7 +1677,7 @@ export function clientHeaders(request: Request): Record<string, string> {
 }
 export async function upstream(
   path: string,
-  method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET",
   body?: unknown,
   token?: string,
   client: Record<string, string> = {},
@@ -1545,7 +1728,7 @@ function authTokens(body: unknown) {
 function publicResponse(
   path: string,
   body: unknown,
-  method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET",
 ): unknown {
   const pick = (value: unknown, keys: readonly string[]) => {
     if (!value || typeof value !== "object" || Array.isArray(value))
@@ -1581,8 +1764,8 @@ function publicResponse(
     );
     return { ...base, service, slot, pet, provider, statusLogs };
   };
-  const projectProvider = (value: unknown) =>
-    pick(value, [
+  const projectProvider = (value: unknown) => {
+    const projected = pick(value, [
       "id",
       "ownerId",
       "businessName",
@@ -1595,6 +1778,80 @@ function publicResponse(
       "createdAt",
       "updatedAt",
     ]);
+    if (
+      typeof projected.id !== "string" ||
+      !validBigIntId(projected.id) ||
+      typeof projected.ownerId !== "string" ||
+      !validBigIntId(projected.ownerId)
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return projected;
+  };
+  const projectPayment = (value: unknown) => {
+    const projected = pick(value, [
+      "id",
+      "bookingId",
+      "amount",
+      "method",
+      "paymentStatus",
+      "paidAt",
+      "createdAt",
+      "updatedAt",
+    ]);
+    if (
+      typeof projected.id !== "string" ||
+      !validBigIntId(projected.id) ||
+      typeof projected.bookingId !== "string" ||
+      !validBigIntId(projected.bookingId) ||
+      typeof projected.amount !== "string" ||
+      !PAYMENT_AMOUNT_PATTERN.test(projected.amount) ||
+      (projected.method !== null &&
+        (typeof projected.method !== "string" ||
+          !PAYMENT_METHODS_SET.has(projected.method))) ||
+      typeof projected.paymentStatus !== "string" ||
+      !PAYMENT_STATUSES_SET.has(projected.paymentStatus) ||
+      (projected.paidAt !== null &&
+        (typeof projected.paidAt !== "string" ||
+          !Number.isFinite(Date.parse(projected.paidAt)))) ||
+      typeof projected.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(projected.createdAt)) ||
+      typeof projected.updatedAt !== "string" ||
+      !Number.isFinite(Date.parse(projected.updatedAt))
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return projected;
+  };
+  const projectProviderStaff = (value: unknown) => {
+    const projected = pick(value, [
+      "id",
+      "providerId",
+      "userId",
+      "position",
+      "status",
+      "createdAt",
+      "updatedAt",
+    ]);
+    if (
+      typeof projected.id !== "string" ||
+      !validBigIntId(projected.id) ||
+      typeof projected.providerId !== "string" ||
+      !validBigIntId(projected.providerId) ||
+      typeof projected.userId !== "string" ||
+      !validBigIntId(projected.userId) ||
+      (projected.position !== null && typeof projected.position !== "string") ||
+      typeof projected.status !== "string" ||
+      !PROVIDER_STAFF_STATUSES_SET.has(projected.status) ||
+      typeof projected.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(projected.createdAt)) ||
+      typeof projected.updatedAt !== "string" ||
+      !Number.isFinite(Date.parse(projected.updatedAt))
+    ) {
+      throw new ApiError("invalid-response");
+    }
+    return projected;
+  };
   const projectWorkingHour = (value: unknown) =>
     pick(value, [
       "id",
@@ -1772,7 +2029,25 @@ function publicResponse(
   }
   if (/^bookings\/mine\/[1-9]\d{0,18}$/.test(path))
     return projectBooking(body, true);
+  if (path === "providers" && method === "POST") return projectProvider(body);
   if (path === "providers/me") return projectProvider(body);
+  if (path === "payments/provider") {
+    if (!Array.isArray(body)) throw new ApiError("invalid-response");
+    return body.map(projectPayment);
+  }
+  if (/^payments\/provider\/booking\/[1-9]\d{0,18}$/.test(path)) {
+    return projectPayment(body);
+  }
+  if (path === "providers/staff") {
+    if (method === "GET") {
+      if (!Array.isArray(body)) throw new ApiError("invalid-response");
+      return body.map(projectProviderStaff);
+    }
+    return projectProviderStaff(body);
+  }
+  if (/^providers\/staff\/[1-9]\d{0,18}$/.test(path)) {
+    return projectProviderStaff(body);
+  }
   if (path === "providers/working-hours") {
     if (method === "GET") {
       if (!Array.isArray(body)) throw new ApiError("invalid-response");
@@ -2740,7 +3015,7 @@ export async function handleBff(
   try {
     const backend = async (
       upstreamPath: string,
-      upstreamMethod: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
+      upstreamMethod: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET",
       upstreamBody?: unknown,
       upstreamToken?: string,
       extraHeaders: Record<string, string> = {},
@@ -2770,7 +3045,7 @@ export async function handleBff(
         throw err;
       }
     };
-    const method = request.method as "GET" | "POST" | "PATCH" | "DELETE";
+    const method = request.method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     if (method !== "GET" && !trustedOrigin(request))
       return Response.json(
         {
@@ -2783,7 +3058,8 @@ export async function handleBff(
     const bodylessMutation =
       isAdminBodylessPatch(path, method) ||
       isNotificationBodylessPatch(path, method) ||
-      isPushDeviceBodylessDelete(path, method);
+      isPushDeviceBodylessDelete(path, method) ||
+      isProviderStaffBodylessDelete(path, method);
     const skipBodyForMethodNotAllowed = isPushDeviceDisallowedMethod(
       path,
       method,
@@ -2796,7 +3072,10 @@ export async function handleBff(
       isNotificationPath(path) ||
       isPushDevicePath(path) ||
       isCustomerFeedbackPath(path) ||
-      isProviderReviewPath(path);
+      isProviderReviewPath(path) ||
+      isProviderPaymentPath(path) ||
+      isProviderStaffPath(path) ||
+      path === "providers";
     const body =
       method !== "GET" && !skipBodyForMethodNotAllowed
         ? bodylessMutation
@@ -3104,9 +3383,57 @@ export async function handleBff(
       endpoint = `/providers/me/reviews/${providerReviewRespond[1]}/response`;
       fields = ["text"];
     }
+    if (path === "providers" && method === "POST") {
+      assertNoQueryParams(request);
+      endpoint = "/providers";
+      fields = ["businessName", "address", "phone", "description"];
+    }
     if (path === "providers/me" && ["GET", "PATCH"].includes(method)) {
       endpoint = "/providers/me";
       fields = ["businessName", "address", "phone", "description"];
+    }
+    if (path === "payments/provider" && method === "GET") {
+      assertNoQueryParams(request);
+      endpoint = "/payments/provider";
+    }
+    const providerBookingPayment = /^payments\/provider\/booking\/([1-9]\d{0,18})$/.exec(
+      path,
+    );
+    if (providerBookingPayment && validBigIntId(providerBookingPayment[1])) {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = `/payments/provider/booking/${providerBookingPayment[1]}`;
+      } else if (method === "PUT") {
+        assertNoQueryParams(request);
+        endpoint = `/payments/provider/booking/${providerBookingPayment[1]}`;
+        fields = ["paymentStatus", "method"];
+      }
+    }
+    if (path === "providers/staff") {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = "/providers/staff";
+      } else if (method === "POST") {
+        assertNoQueryParams(request);
+        endpoint = "/providers/staff";
+        fields = ["userId", "position"];
+      }
+    }
+    const providerStaffDetail = /^providers\/staff\/([1-9]\d{0,18})$/.exec(path);
+    if (providerStaffDetail && validBigIntId(providerStaffDetail[1])) {
+      if (method === "GET") {
+        assertNoQueryParams(request);
+        endpoint = `/providers/staff/${providerStaffDetail[1]}`;
+      } else if (method === "PATCH") {
+        assertNoQueryParams(request);
+        endpoint = `/providers/staff/${providerStaffDetail[1]}`;
+        fields = ["position", "status"];
+      } else if (method === "DELETE") {
+        assertNoQueryParams(request);
+        endpoint = `/providers/staff/${providerStaffDetail[1]}`;
+        fields = [];
+        isProviderDelete = true;
+      }
     }
     if (
       path === "providers/working-hours" &&
@@ -3550,6 +3877,18 @@ export async function handleBff(
     }
     if (body && adminComplaintAction && method === "PATCH") {
       forwardBody = validateAdminComplaintActionBody(body);
+    }
+    if (body && path === "providers" && method === "POST") {
+      forwardBody = validateCreateProviderBody(body);
+    }
+    if (body && providerBookingPayment && method === "PUT") {
+      forwardBody = validateUpsertPaymentBody(body);
+    }
+    if (body && path === "providers/staff" && method === "POST") {
+      forwardBody = validateCreateProviderStaffBody(body);
+    }
+    if (body && providerStaffDetail && method === "PATCH") {
+      forwardBody = validateUpdateProviderStaffBody(body);
     }
     try {
       const result = await backend(

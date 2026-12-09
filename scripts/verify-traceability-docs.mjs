@@ -130,7 +130,7 @@ for (const [label, content] of [
 }
 
 // ---------------------------------------------------------------------------
-// 2. Next.js app pages (34), boundaries (4), env vars (15), server ops (98)
+// 2. Next.js app pages (37), boundaries (4), env vars (15), server ops (107)
 // ---------------------------------------------------------------------------
 const appFiles = walkFiles(path.join(WEB_DIR, "src", "app"))
   .map((f) => path.relative(WEB_DIR, f).replace(/\\/g, "/"))
@@ -193,7 +193,7 @@ record(
   `expected=${expectedEnvVars.size}, readme=${readmeEnvVars.size}, missing=[${missingEnv}], extra=[${extraEnv}]`,
 );
 
-// Parse Part 2 server operations (95 BFF + 3 recovery = 98)
+// Parse Part 2 server operations (104 BFF + 3 recovery = 107)
 const sec21 = readSection(matrixText, "### 2.1.", "### 2.2.");
 const sec22 = readSection(matrixText, "### 2.2.", "## Phần 3");
 
@@ -250,12 +250,12 @@ const totalServerOps = docBffOps.length + docRecoveryOps.length;
 
 record(
   "inventory.server_ops_counts",
-  docBffOps.length === 95 &&
-    bffOpKeys.size === 95 &&
+  docBffOps.length === 104 &&
+    bffOpKeys.size === 104 &&
     bffLocalCount === 1 &&
-    bffUpstreamSet.size === 94 &&
+    bffUpstreamSet.size === 103 &&
     docRecoveryOps.length === 3 &&
-    totalServerOps === 98 &&
+    totalServerOps === 107 &&
     bffHandlerText.includes('path === "session"'),
   `bff=${docBffOps.length} (unique=${bffOpKeys.size}, local=${bffLocalCount}, proxy=${bffUpstreamSet.size}), recovery=${docRecoveryOps.length}, total=${totalServerOps}`,
 );
@@ -300,7 +300,7 @@ if (fs.existsSync(path.join(API_DIR, "src"))) {
     }
   }
 
-  // Parse §3.2 (2 BFF internal + 8 browser-direct) & §3.3 (14 unconsumed)
+  // Parse §3.2 (2 BFF internal + 8 browser-direct) & §3.3 (5 unconsumed)
   const sec32 = readSection(matrixText, "### 3.2.", "### 3.3.");
   const sec33 = readSection(matrixText, "### 3.3.", "## Phần 4");
 
@@ -333,8 +333,8 @@ if (fs.existsSync(path.join(API_DIR, "src"))) {
   record(
     "be_openapi.121_endpoints_1to1",
     diskBeEndpoints.size === 121 &&
-      docAllConsumed.size === 107 &&
-      docUnconsumed.size === 14 &&
+      docAllConsumed.size === 116 &&
+      docUnconsumed.size === 5 &&
       overlap.length === 0 &&
       missingBe.length === 0 &&
       extraBe.length === 0,

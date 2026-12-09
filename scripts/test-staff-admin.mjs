@@ -20,6 +20,8 @@ const tests = [
   "features/staff-bookings/liveApi.test.ts",
   "features/staff-bookings/staffBookingLogic.test.ts",
   "features/staff-bookings/components/StaffBookingDetails.test.tsx",
+  "features/staff-profile/staffProfileLogic.test.ts",
+  "features/staff-services/staffServicesLogic.test.ts",
   "features/session/SessionProvider.test.tsx",
   "lib/locale.test.ts",
 ];

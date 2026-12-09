@@ -5,6 +5,7 @@ import { vi } from "@/lib/locale";
 import { CheckCircle2 } from "lucide-react";
 import { useCustomerProfileEditor } from "../hooks/useCustomerProfileEditor";
 import ProfileEditDialog from "./ProfileEditDialog";
+import ProviderOnboardingSection from "./ProviderOnboardingSection";
 import AccountSecurity from "@/features/session/AccountSecurity";
 import styles from "../account.module.css";
 import ui from "@/features/customer-shell/customerShell.module.css";
@@ -26,6 +27,7 @@ export default function CustomerAccountPage() {
         <div><dt>{vi.customer.account.page.address}</dt><dd>{vi.customer.account.page.unavailable}</dd></div>
       </dl>
     </section>
+    {model.live && <ProviderOnboardingSection />}
     <AccountSecurity />
     {!model.live && <details className={styles.mockTools}>
       <summary>{vi.customer.account.page.mockTools}</summary>

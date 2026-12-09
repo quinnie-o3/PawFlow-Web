@@ -67,7 +67,7 @@ export function classifyRouteAccess(pathname: string): RouteAccess {
     return { kind: "bypass" };
   }
   if (pathname === "/") {
-    return { kind: "protected", requiredRole: null, omitNext: true };
+    return { kind: "public-other" };
   }
   if (/^\/(account|bookings|notifications)(\/|$)/.test(pathname)) {
     return { kind: "protected", requiredRole: "CUSTOMER", omitNext: false };
@@ -110,6 +110,20 @@ export function classifyRouteAccess(pathname: string): RouteAccess {
 
 export function isProtectedPath(pathname: string): boolean {
   return classifyRouteAccess(pathname).kind === "protected";
+}
+
+/**
+ * Pure smart-root `/` dispatcher destination by authenticated role:
+ * - Guest (`null`) or `CUSTOMER` -> `/discover` (public storefront).
+ * - `PROVIDER_OWNER` -> `/dashboard`.
+ * - `PROVIDER_STAFF` -> `/staff/bookings`.
+ * - `ADMIN` -> `/admin`.
+ */
+export function resolveRootDestination(role: BackendRole | null): string {
+  if (role === "PROVIDER_OWNER") return "/dashboard";
+  if (role === "PROVIDER_STAFF") return "/staff/bookings";
+  if (role === "ADMIN") return "/admin";
+  return "/discover";
 }
 
 /**

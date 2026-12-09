@@ -42,6 +42,34 @@
     "loading": {
       "bookings": "Đang tải lịch hẹn…",
       "reviews": "Đang tải đánh giá…"
+    },
+    "rootRedirect": {
+      "loading": "Đang điều hướng tới không gian phù hợp…",
+      "errorTitle": "Không thể xác minh phiên đăng nhập",
+      "errorDescription": "Kết nối tới máy chủ đang tạm gián đoạn. Bạn có thể thử kiểm tra lại phiên hoặc mở trang khám phá dịch vụ công khai.",
+      "retry": "Thử lại",
+      "retrying": "Đang kiểm tra…",
+      "goToDiscover": "Mở trang khám phá"
+    },
+    "accountMenu": {
+      "openLabel": "Mở menu tài khoản",
+      "menuLabel": "Menu tài khoản",
+      "roles": {
+        "PROVIDER_OWNER": "Chủ cơ sở",
+        "PROVIDER_STAFF": "Nhân viên cơ sở",
+        "ADMIN": "Quản trị viên"
+      },
+      "items": {
+        "providerProfile": "Hồ sơ cơ sở",
+        "providerStaff": "Quản lý nhân viên",
+        "staffProfile": "Hồ sơ cá nhân",
+        "staffServices": "Dịch vụ cơ sở",
+        "security": "Bảo mật & thông báo đẩy",
+        "discover": "Trang khám phá",
+        "logout": "Đăng xuất",
+        "loggingOut": "Đang đăng xuất…"
+      },
+      "logoutError": "Không thể xác nhận đăng xuất ở máy chủ. Vui lòng thử lại khi có kết nối."
     }
   },
   "provider": {
@@ -141,6 +169,18 @@
         "BOOKING_NOT_CONFIRMED": "Chỉ lịch hẹn đang ở trạng thái Đã xác nhận mới thực hiện được thao tác này.",
         "NO_RESERVED_CAPACITY": "Chưa xác nhận được chỗ giữ tương ứng của lịch hẹn.",
         "NO_SHOW_TIME": "Chưa đến giờ bắt đầu lịch hẹn nên chưa thể đánh dấu Không đến.",
+        "PAYMENT_NOT_FOUND": "Chưa có bản ghi thanh toán nào cho lịch hẹn này.",
+        "PAYMENT_BOOKING_NOT_COMPLETED": "Chỉ có thể cập nhật thanh toán cho lịch hẹn đã ở trạng thái Hoàn thành.",
+        "PAYMENT_DUPLICATE": "Lịch hẹn này đã có bản ghi thanh toán trên máy chủ. Vui lòng tải lại để đồng bộ.",
+        "PROVIDER_ALREADY_EXISTS": "Tài khoản này đã sở hữu một hồ sơ cơ sở trên hệ thống.",
+        "STAFF_NOT_FOUND": "Không tìm thấy bản ghi nhân viên thuộc cơ sở của bạn.",
+        "STAFF_USER_NOT_FOUND": "Không tìm thấy tài khoản người dùng gắn với bản ghi nhân viên này.",
+        "USER_NOT_FOUND": "Không tìm thấy tài khoản người dùng với mã ID đã nhập.",
+        "STAFF_OWNER_SELF_FORBIDDEN": "Chủ cơ sở không thể tự gán chính mình làm nhân viên.",
+        "STAFF_USER_INACTIVE": "Chỉ tài khoản người dùng đang hoạt động (ACTIVE) mới có thể gán hoặc kích hoạt làm nhân viên.",
+        "STAFF_USER_NOT_CUSTOMER": "Chỉ tài khoản đang mang vai trò Khách hàng mới có thể gán làm nhân viên cơ sở.",
+        "STAFF_ALREADY_ASSIGNED": "Tài khoản này đã được liên kết với một cơ sở khác trên hệ thống.",
+        "STAFF_ROLE_INCOMPATIBLE": "Tài khoản người dùng hiện có vai trò không tương thích để kích hoạt làm nhân viên.",
         "RESOURCE_NOT_FOUND": "Không tìm thấy dữ liệu yêu cầu trên máy chủ.",
         "CONFLICT": "Dữ liệu trên máy chủ vừa thay đổi. Vui lòng tải lại và kiểm tra trước khi thử lại.",
         "RATE_LIMITED": "Bạn đang thao tác quá nhanh. Vui lòng chờ hết thời gian đếm ngược rồi thử lại.",
@@ -357,6 +397,7 @@
         "time": "Khung giờ hẹn",
         "price": "Giá lúc đặt",
         "actions": "Thao tác",
+        "paymentColumn": "Thanh toán",
         "viewDetails": "Xem chi tiết",
         "statusNote": "Thời gian hiển thị theo múi giờ Asia/Ho_Chi_Minh. Email và số điện thoại khách hàng được máy chủ ẩn để bảo vệ PII.",
         "loading": "Đang tải danh sách lịch hẹn từ máy chủ…",
@@ -453,6 +494,48 @@
         "pending": "Đang gửi yêu cầu…",
         "submit": "Xác nhận thao tác",
         "back": "Quay lại chi tiết"
+      },
+      "payment": {
+        "title": "Thanh toán mô phỏng",
+        "description": "Ghi nhận trạng thái thanh toán cho lịch hẹn đã hoàn thành. Số tiền luôn chốt theo giá lịch hẹn.",
+        "loadErrorBanner": "Không tải được danh sách trạng thái thanh toán. Danh sách lịch hẹn vẫn hiển thị đầy đủ.",
+        "retryLoad": "Tải lại thanh toán",
+        "reloading": "Đang tải…",
+        "amountLabel": "Số tiền cố định",
+        "statusLabel": "Trạng thái thanh toán",
+        "methodLabel": "Phương thức thanh toán",
+        "paidAtLabel": "Thời điểm ghi nhận PAID",
+        "paidAtEmpty": "Chưa ghi nhận thời điểm thanh toán",
+        "notRecorded": "Chưa ghi nhận",
+        "statuses": {
+          "UNPAID": "Chưa thanh toán",
+          "PAID": "Đã thanh toán",
+          "FAILED": "Thanh toán lỗi"
+        },
+        "methods": {
+          "NONE": "Không chọn phương thức",
+          "CASH": "Tiền mặt",
+          "QR": "Mã QR mô phỏng",
+          "BANK_TRANSFER": "Chuyển khoản ngân hàng",
+          "OTHER": "Phương thức khác"
+        },
+        "qr": {
+          "title": "Mã QR thanh toán mô phỏng (SVG nội bộ)",
+          "caption": "Mã QR sinh tất định nội bộ phục vụ đối soát mô phỏng tại quầy, không kết nối cổng thanh toán thật.",
+          "referenceLabel": "Nội dung chuyển khoản",
+          "amountLabel": "Số tiền cần thanh toán",
+          "ariaLabel": "Mã QR thanh toán mô phỏng cho lịch hẹn #{bookingId}"
+        },
+        "submit": "Cập nhật thanh toán",
+        "submitting": "Đang cập nhật thanh toán…",
+        "updatedSuccess": "Đã cập nhật trạng thái thanh toán cho lịch hẹn #{bookingId}: {status}.",
+        "unknownTitle": "Chưa xác nhận được kết quả cập nhật thanh toán",
+        "unknownDescription": "Kết nối bị gián đoạn hoặc máy chủ phản hồi chậm. Hệ thống không tự gửi lại để tránh ghi trùng; hãy kiểm tra lại trạng thái thanh toán từ máy chủ.",
+        "reconcileButton": "Kiểm tra lại với máy chủ",
+        "reconciling": "Đang đối soát…",
+        "reconcileApplied": "Đã đối soát với máy chủ: thanh toán của lịch hẹn #{bookingId} đã khớp trạng thái {status}.",
+        "reconcileSourceObserved": "Máy chủ hiện vẫn ghi nhận thanh toán ở trạng thái khác dự kiến ({observed}). Yêu cầu trước có thể vẫn đang xử lý; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát.",
+        "reconcileNotFound": "Máy chủ hiện chưa ghi nhận bản ghi thanh toán cho lịch hẹn #{bookingId}. Yêu cầu trước có thể chưa hoàn tất; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát."
       },
       "page": {
         "providerTab": "DÀNH CHO PROVIDER",
@@ -1128,8 +1211,15 @@
         "reviewsTitle": "Đánh giá từ khách hàng",
         "reviewsLink": "Quản lý đánh giá",
         "reviewsDescription": "Theo dõi toàn bộ đánh giá khách hàng gửi cho cơ sở, lọc theo số sao hoặc trạng thái hiển thị và gửi phản hồi một lần.",
+        "staffTitle": "Nhân sự cơ sở",
+        "staffLink": "Quản lý nhân viên",
+        "staffDescription": "Gán nhân viên vận hành lịch hẹn cho cơ sở, cập nhật chức vụ hoặc tạm ngưng/kích hoạt lại quyền nhân viên.",
+        "staffLoading": "Đang tải tóm tắt nhân sự…",
+        "staffError": "Không tải được tóm tắt nhân sự.",
+        "staffEmpty": "Cơ sở chưa gán nhân viên nào.",
+        "staffSummary": "Đang hoạt động: {active} · Tạm ngưng: {inactive}",
         "retrySection": "Thử tải lại",
-        "liveHint": "Dữ liệu tóm tắt được đọc trực tiếp từ danh sách dịch vụ và giờ làm việc của cơ sở. Quản lý chi tiết tại từng mục tương ứng."
+        "liveHint": "Dữ liệu tóm tắt được đọc trực tiếp từ danh sách dịch vụ, giờ làm việc và nhân sự của cơ sở. Quản lý chi tiết tại từng mục tương ứng."
       },
       "page": {
         "providerTab": "DÀNH CHO PROVIDER",
@@ -1147,6 +1237,113 @@
       "feedback": {
         "saved": "Đã lưu thông tin hồ sơ cơ sở lên máy chủ.",
         "reconciledSaved": "Đã đối soát với máy chủ: thay đổi hồ sơ cơ sở của bạn đã được lưu thành công."
+      }
+    },
+    "staff": {
+      "page": {
+        "providerTab": "DÀNH CHO PROVIDER",
+        "title": "Quản lý nhân viên cơ sở",
+        "description": "Gán tài khoản nhân viên, cập nhật chức vụ và quản lý trạng thái hoạt động tại {facilityName}.",
+        "descriptionFallback": "Gán tài khoản nhân viên, cập nhật chức vụ và quản lý trạng thái hoạt động của cơ sở.",
+        "addStaff": "Gán nhân viên mới",
+        "refresh": "Làm mới",
+        "refreshing": "Đang tải…",
+        "backToProfile": "Quay lại hồ sơ cơ sở",
+        "profileRequiredTitle": "Chưa thể quản lý nhân viên khi chưa có hồ sơ cơ sở",
+        "profileRequiredDescription": "Tài khoản Chủ cơ sở chưa gắn hồ sơ cơ sở trên máy chủ nên chưa thể tải danh sách nhân viên.",
+        "lifecycleLockedNote": "Cơ sở đang ở trạng thái {status} nên tạm khóa toàn bộ thao tác thêm, chỉnh sửa, tạm ngưng và kích hoạt nhân viên. Bạn vẫn có thể xem danh sách hiện có."
+      },
+      "summary": {
+        "total": "Tổng nhân sự",
+        "active": "Đang hoạt động",
+        "inactive": "Đang tạm ngưng"
+      },
+      "filters": {
+        "all": "Tất cả",
+        "ACTIVE": "Đang hoạt động",
+        "INACTIVE": "Tạm ngưng",
+        "searchLabel": "Tìm theo mã nhân viên, mã người dùng hoặc chức vụ",
+        "searchPlaceholder": "Tìm theo mã hồ sơ, mã người dùng hoặc chức vụ…"
+      },
+      "list": {
+        "title": "Danh sách nhân viên cơ sở",
+        "description": "Nhân viên đang hoạt động có thể xử lý lịch hẹn của cơ sở tại không gian Staff.",
+        "region": "Bảng danh sách nhân viên cơ sở",
+        "loading": "Đang tải danh sách nhân viên từ máy chủ…",
+        "errorTitle": "Không tải được danh sách nhân viên",
+        "retry": "Thử tải lại",
+        "resultCount": "Hiển thị {visible} / {total} nhân viên",
+        "emptyTitle": "Cơ sở chưa có nhân viên nào",
+        "emptyDescription": "Nhấn \"Gán nhân viên mới\" và nhập mã tài khoản Khách hàng đang hoạt động để cấp quyền nhân viên.",
+        "emptyFilteredTitle": "Không có nhân viên khớp bộ lọc",
+        "emptyFilteredDescription": "Hãy thử đổi trạng thái lọc hoặc xóa từ khóa tìm kiếm.",
+        "clearFilters": "Xóa bộ lọc",
+        "columns": {
+          "staffId": "Mã hồ sơ",
+          "userId": "Mã tài khoản",
+          "position": "Chức vụ",
+          "status": "Trạng thái",
+          "updatedAt": "Cập nhật gần nhất",
+          "actions": "Thao tác"
+        },
+        "noPosition": "Chưa ghi chức vụ",
+        "editPosition": "Sửa chức vụ",
+        "deactivate": "Tạm ngưng",
+        "reactivate": "Kích hoạt lại",
+        "statusNote": "Khi tạm ngưng, tài khoản nhân viên sẽ trở về vai trò Khách hàng. Khi kích hoạt lại, máy chủ sẽ cấp lại vai trò Nhân viên cơ sở."
+      },
+      "status": {
+        "ACTIVE": "Đang hoạt động",
+        "INACTIVE": "Tạm ngưng"
+      },
+      "dialog": {
+        "createTitle": "Gán nhân viên mới cho cơ sở",
+        "createSubtitle": "Tài khoản được gán phải đang ở vai trò Khách hàng và ở trạng thái hoạt động (ACTIVE).",
+        "editTitle": "Cập nhật chức vụ nhân viên #{staffId}",
+        "editSubtitle": "Mã tài khoản: #{userId}. Để trống chức vụ nếu muốn xóa chức vụ hiện tại.",
+        "deactivateTitle": "Tạm ngưng nhân viên #{staffId}",
+        "deactivateSubtitle": "Nhân viên sẽ mất quyền truy cập không gian Staff cho đến khi được kích hoạt lại.",
+        "reactivateTitle": "Kích hoạt lại nhân viên #{staffId}",
+        "reactivateSubtitle": "Cấp lại quyền nhân viên cơ sở cho tài khoản #{userId}.",
+        "userIdLabel": "Mã tài khoản người dùng (userId)",
+        "userIdPlaceholder": "Ví dụ: 12",
+        "userIdHint": "Nhập chính xác số nguyên dương BIGINT của tài khoản Khách hàng đang hoạt động. Không dùng tài khoản Chủ cơ sở.",
+        "positionLabel": "Chức vụ / vị trí công việc (tùy chọn)",
+        "positionPlaceholder": "Ví dụ: Chuyên viên Spa, Groomer…",
+        "positionHint": "Tối đa 100 ký tự. Để trống để không gắn chức vụ.",
+        "deactivateConfirmBody": "Xác nhận tạm ngưng bản ghi nhân viên #{staffId} (tài khoản #{userId})? Tài khoản sẽ trở về vai trò Khách hàng.",
+        "reactivateConfirmBody": "Xác nhận kích hoạt lại bản ghi nhân viên #{staffId} (tài khoản #{userId}) để tiếp tục xử lý lịch hẹn?",
+        "submitCreate": "Gán nhân viên",
+        "submitEdit": "Lưu chức vụ",
+        "submitDeactivate": "Xác nhận tạm ngưng",
+        "submitReactivate": "Xác nhận kích hoạt lại",
+        "submitting": "Đang gửi yêu cầu…",
+        "cancel": "Hủy",
+        "validation": {
+          "userId": "Mã tài khoản người dùng phải là số nguyên dương BIGINT hợp lệ (ví dụ: 12).",
+          "position": "Chức vụ tối đa 100 ký tự sau khi bỏ khoảng trắng đầu/cuối."
+        }
+      },
+      "unknown": {
+        "bannerTitle": "Có thao tác nhân sự chưa xác nhận được kết quả từ máy chủ",
+        "bannerDescription": "Hệ thống giữ nguyên thông tin để bạn đối soát an toàn bằng nút bên dưới, tránh gửi trùng yêu cầu.",
+        "title": "Chưa xác nhận được kết quả từ máy chủ",
+        "description": "Kết nối bị gián đoạn hoặc máy chủ phản hồi chậm. Hệ thống không tự gửi lại để tránh gán/sửa trùng; hãy kiểm tra lại với máy chủ.",
+        "reconcileButton": "Kiểm tra lại với máy chủ",
+        "reconciling": "Đang kiểm tra với máy chủ…",
+        "reviewRequest": "Xem lại thao tác",
+        "createApplied": "Đã đối soát với máy chủ: tài khoản #{userId} đã được gán làm nhân viên (#{staffId}).",
+        "createNoCandidate": "Máy chủ hiện chưa hiển thị bản ghi mới cho tài khoản #{userId}. Thao tác trước vẫn có thể đang xử lý; vui lòng bấm \"Kiểm tra lại với máy chủ\" sau giây lát.",
+        "updateApplied": "Đã đối soát với máy chủ: thay đổi cho nhân viên #{staffId} đã được áp dụng.",
+        "sourceObserved": "Máy chủ hiện vẫn hiển thị trạng thái trước đó của nhân viên #{staffId}. Yêu cầu trước vẫn có thể đang hoàn tất; vui lòng kiểm tra lại sau giây lát.",
+        "notFound": "Đã đối soát với máy chủ: không tìm thấy bản ghi nhân viên #{staffId}.",
+        "lifecycleLocked": "Cơ sở hiện đã chuyển sang trạng thái bị khóa quản lý nhân sự nên thao tác không thể thực hiện."
+      },
+      "feedback": {
+        "created": "Đã gán tài khoản #{userId} làm nhân viên cơ sở (#{staffId}).",
+        "updated": "Đã cập nhật chức vụ cho nhân viên #{staffId}.",
+        "deactivated": "Đã tạm ngưng nhân viên #{staffId}.",
+        "reactivated": "Đã kích hoạt lại nhân viên #{staffId}."
       }
     },
     "notifications": {
@@ -2591,6 +2788,18 @@
         "BOOKING_NOT_CONFIRMED": "Chỉ lịch hẹn đang ở trạng thái Đã xác nhận mới thực hiện được thao tác này.",
         "NO_RESERVED_CAPACITY": "Không tìm thấy chỗ giữ tương ứng trong khung giờ để giải phóng.",
         "NO_SHOW_TIME": "Chưa đến giờ bắt đầu lịch hẹn nên máy chủ chưa cho phép đánh dấu Không đến.",
+        "PAYMENT_NOT_FOUND": "Chưa có bản ghi thanh toán nào cho lịch hẹn này.",
+        "PAYMENT_BOOKING_NOT_COMPLETED": "Chỉ có thể cập nhật thanh toán cho lịch hẹn đã ở trạng thái Hoàn thành.",
+        "PAYMENT_DUPLICATE": "Lịch hẹn này đã có bản ghi thanh toán trên máy chủ.",
+        "PROVIDER_ALREADY_EXISTS": "Tài khoản này đã sở hữu một hồ sơ cơ sở trên hệ thống.",
+        "STAFF_NOT_FOUND": "Không tìm thấy bản ghi nhân viên tương ứng.",
+        "STAFF_USER_NOT_FOUND": "Không tìm thấy tài khoản người dùng gắn với bản ghi nhân viên này.",
+        "USER_NOT_FOUND": "Không tìm thấy tài khoản người dùng tương ứng.",
+        "STAFF_OWNER_SELF_FORBIDDEN": "Chủ cơ sở không thể tự gán chính mình làm nhân viên.",
+        "STAFF_USER_INACTIVE": "Tài khoản người dùng chưa ở trạng thái hoạt động (ACTIVE).",
+        "STAFF_USER_NOT_CUSTOMER": "Chỉ tài khoản Khách hàng mới có thể gán làm nhân viên cơ sở.",
+        "STAFF_ALREADY_ASSIGNED": "Tài khoản này đã được liên kết với một cơ sở khác.",
+        "STAFF_ROLE_INCOMPATIBLE": "Vai trò tài khoản hiện không tương thích để kích hoạt làm nhân viên.",
         "RESOURCE_NOT_FOUND": "Không tìm thấy dữ liệu yêu cầu trên máy chủ.",
         "CONFLICT": "Trạng thái lịch hẹn trên máy chủ vừa thay đổi. Dữ liệu đang được đồng bộ lại.",
         "RATE_LIMITED": "Bạn đang thao tác quá nhanh. Vui lòng chờ hết thời gian đếm ngược rồi thử lại.",
@@ -2759,6 +2968,8 @@
         "compactMenu": "Menu Staff thu gọn"
       },
       "bookings": "Lịch hẹn",
+      "services": "Dịch vụ cơ sở",
+      "profile": "Hồ sơ & Bảo mật",
       "skipToContent": "Đến nội dung Staff",
       "contentLabel": "Nội dung Staff",
       "sidebar": {
@@ -2777,6 +2988,91 @@
       "bookingProjectionRule": "Hiển thị tên khách hàng, thông tin thú cưng, giá chốt lúc đặt (bookedPrice), thời lượng hiện tại của dịch vụ và nhật ký trạng thái từ máy chủ. Email và số điện thoại khách hàng được máy chủ ẩn để bảo vệ PII.",
       "restrictedAreasRule": "Nhân viên không có quyền xem bảng tổng quan kinh doanh, quản lý hồ sơ cơ sở, dịch vụ, lịch khả dụng hoặc khu vực quản trị hệ thống.",
       "ownerPaymentRule": "Ghi nhận thanh toán và quản trị nhân sự thuộc quyền Chủ cơ sở."
+    },
+    "profile": {
+      "page": {
+        "roleTab": "DÀNH CHO STAFF",
+        "title": "Hồ sơ cá nhân & Bảo mật",
+        "description": "Cập nhật họ tên, số điện thoại cá nhân và quản lý mật khẩu, phiên đăng nhập cũng như thông báo đẩy.",
+        "refresh": "Tải lại hồ sơ",
+        "refreshing": "Đang tải…"
+      },
+      "form": {
+        "sectionTitle": "Thông tin tài khoản nhân viên",
+        "sectionDescription": "Thay đổi họ tên sẽ hiển thị ngay trên thanh tiêu đề và thanh điều hướng không gian nhân viên.",
+        "loading": "Đang tải hồ sơ tài khoản…",
+        "loadErrorTitle": "Không tải được hồ sơ cá nhân",
+        "retryLoad": "Thử tải lại",
+        "fullNameLabel": "Họ và tên",
+        "fullNameHint": "Từ 2 đến 150 ký tự sau khi bỏ khoảng trắng đầu/cuối.",
+        "emailLabel": "Email đăng nhập",
+        "emailHint": "Email tài khoản chỉ đọc.",
+        "phoneLabel": "Số điện thoại",
+        "phoneHint": "Không bắt buộc, tối đa 20 ký tự. Để trống sẽ giữ số điện thoại đang lưu.",
+        "roleLabel": "Vai trò hiện tại",
+        "roleValue": "Nhân viên cơ sở (PROVIDER_STAFF)",
+        "save": "Lưu thông tin",
+        "saving": "Đang lưu…",
+        "saved": "Đã lưu hồ sơ cá nhân và đồng bộ phiên làm việc.",
+        "noChanges": "Chưa có thay đổi nào để lưu.",
+        "validation": {
+          "fullName": "Họ và tên cần từ 2 đến 150 ký tự sau khi bỏ khoảng trắng đầu và cuối.",
+          "phone": "Số điện thoại tối đa 20 ký tự."
+        },
+        "unknownTitle": "Chưa xác nhận được kết quả lưu hồ sơ",
+        "unknownDescription": "Kết nối bị gián đoạn sau khi gửi yêu cầu cập nhật. Bản nháp vẫn được giữ nguyên; hãy kiểm tra lại với máy chủ trước khi gửi lại.",
+        "reconcileButton": "Kiểm tra lại với máy chủ",
+        "reconciling": "Đang kiểm tra…",
+        "reconcileSaved": "Đã đối soát với máy chủ: hồ sơ cá nhân mới đã được lưu thành công.",
+        "reconcileSourceObserved": "Máy chủ vẫn đang hiển thị thông tin cũ. Yêu cầu trước có thể vẫn đang xử lý; hãy bấm \"Kiểm tra lại với máy chủ\" sau giây lát."
+      }
+    },
+    "services": {
+      "page": {
+        "roleTab": "DÀNH CHO STAFF",
+        "title": "Dịch vụ cơ sở (chỉ xem)",
+        "description": "Tra cứu danh mục dịch vụ đang cung cấp tại cơ sở bạn đang công tác để phục vụ tư vấn và xử lý lịch hẹn.",
+        "refresh": "Làm mới",
+        "refreshing": "Đang tải…",
+        "readonlyNotice": "Màn hình chỉ-đọc dành cho Nhân viên: dữ liệu cơ sở và dịch vụ được tải từ danh mục công khai dựa trên lịch hẹn của cơ sở. Chỉ Chủ cơ sở mới có quyền chỉnh sửa dịch vụ."
+      },
+      "providerCard": {
+        "title": "Thông tin cơ sở công tác",
+        "address": "Địa chỉ",
+        "description": "Mô tả",
+        "noDescription": "Chưa có mô tả cơ sở",
+        "rating": "Đánh giá",
+        "ratingValue": "{avg} / 5 ({count} đánh giá)",
+        "noRating": "Chưa có đánh giá",
+        "serviceCount": "Số dịch vụ công khai"
+      },
+      "catalog": {
+        "title": "Danh mục dịch vụ",
+        "loading": "Đang tải danh mục dịch vụ của cơ sở…",
+        "errorTitle": "Không tải được danh mục dịch vụ",
+        "retry": "Thử tải lại",
+        "searchLabel": "Tìm dịch vụ theo tên hoặc danh mục",
+        "searchPlaceholder": "Tìm theo tên dịch vụ hoặc danh mục…",
+        "resultCount": "Hiển thị {visible} / {total} dịch vụ",
+        "columns": {
+          "name": "Tên dịch vụ",
+          "category": "Danh mục",
+          "duration": "Thời lượng",
+          "price": "Giá niêm yết",
+          "description": "Mô tả"
+        },
+        "durationMinutes": "{minutes} phút",
+        "noDescription": "Chưa có mô tả",
+        "derivedCategoryFallback": "Trích từ lịch hẹn",
+        "derivedPriceFallback": "Theo giá lịch hẹn",
+        "emptyNoBookingsTitle": "Chưa thể xác định danh mục dịch vụ vì cơ sở chưa có lịch hẹn nào",
+        "emptyNoBookingsDescription": "Tài khoản Nhân viên không truy cập trực tiếp hồ sơ quản trị cơ sở. Khi cơ sở phát sinh lịch hẹn đầu tiên, danh mục dịch vụ công khai của cơ sở sẽ tự động hiển thị tại đây.",
+        "unpublicNoticeTitle": "Cơ sở hiện chưa hiển thị công khai",
+        "unpublicNoticeDescription": "Cơ sở có thể đang chờ Admin phê duyệt hoặc đang bị tạm khóa nên danh mục dịch vụ công khai trả về 404. Bên dưới là các dịch vụ cơ bản được trích xuất chỉ-đọc từ danh sách lịch hẹn hiện có.",
+        "emptyFilteredTitle": "Không có dịch vụ khớp từ khóa",
+        "emptyFilteredDescription": "Hãy thử xóa bộ lọc tìm kiếm để xem toàn bộ danh sách.",
+        "clearFilters": "Xóa bộ lọc"
+      }
     }
   },
   "customer": {
@@ -2825,6 +3121,48 @@
         "name": "Họ và tên cần từ 2 đến 150 ký tự sau khi bỏ khoảng trắng đầu và cuối.",
         "phone": "Số điện thoại tối đa 20 ký tự.",
         "unauthorized": "Tài khoản mô phỏng không có quyền sửa hồ sơ này."
+      },
+      "providerOnboarding": {
+        "badge": "Quy trình BR-01 · UC-PRO-01",
+        "title": "Trở thành Nhà cung cấp dịch vụ thú cưng",
+        "description": "Mở hồ sơ cơ sở spa, grooming, khám hoặc trông giữ thú cưng trực tiếp từ tài khoản Khách hàng hiện tại. Sau khi đăng ký, tài khoản sẽ chuyển sang vai trò Chủ cơ sở (PROVIDER_OWNER) với trạng thái Chờ Admin phê duyệt theo quy định BR-01.",
+        "steps": [
+          "Điền thông tin cơ sở: tên cơ sở, địa chỉ, số điện thoại liên hệ và mô tả dịch vụ.",
+          "Hệ thống tự động nâng cấp phiên của bạn sang Chủ cơ sở và đưa tới Bảng điều khiển cơ sở.",
+          "Thiết lập sẵn dịch vụ, khung giờ làm việc và chờ Quản trị viên phê duyệt để hiển thị công khai trên Trang khám phá."
+        ],
+        "openButton": "Đăng ký mở cơ sở dịch vụ",
+        "dialogTitle": "Đăng ký mở cơ sở dịch vụ mới",
+        "dialogDescription": "Hồ sơ mới khởi tạo ở trạng thái Chờ phê duyệt (PENDING) và chỉ hiển thị công khai sau khi Admin duyệt theo BR-01.",
+        "businessNameLabel": "Tên cơ sở dịch vụ (bắt buộc)",
+        "businessNamePlaceholder": "Ví dụ: PawCare Center Quận 7",
+        "businessNameHint": "Từ 2 đến 200 ký tự sau khi bỏ khoảng trắng đầu/cuối.",
+        "addressLabel": "Địa chỉ cơ sở (bắt buộc)",
+        "addressPlaceholder": "Ví dụ: 123 Nguyễn Văn Linh, Quận 7, TP.HCM",
+        "addressHint": "Tối thiểu 5 ký tự sau khi bỏ khoảng trắng đầu/cuối.",
+        "phoneLabel": "Số điện thoại liên hệ (tùy chọn)",
+        "phonePlaceholder": "Ví dụ: 0901234567",
+        "phoneHint": "Tối đa 20 ký tự. Có thể để trống.",
+        "descriptionLabel": "Mô tả cơ sở & thế mạnh dịch vụ (tùy chọn)",
+        "descriptionPlaceholder": "Giới thiệu ngắn gọn về không gian, dịch vụ chăm sóc thú cưng của cơ sở…",
+        "submit": "Gửi đăng ký mở cơ sở",
+        "submitting": "Đang gửi đăng ký…",
+        "cancel": "Hủy",
+        "validation": {
+          "businessName": "Tên cơ sở phải có từ 2 đến 200 ký tự sau khi bỏ khoảng trắng đầu và cuối.",
+          "address": "Địa chỉ cơ sở phải có tối thiểu 5 ký tự sau khi bỏ khoảng trắng đầu và cuối.",
+          "phone": "Số điện thoại tối đa 20 ký tự sau khi bỏ khoảng trắng đầu và cuối."
+        },
+        "errors": {
+          "PROVIDER_ALREADY_EXISTS": "Tài khoản này đã sở hữu một hồ sơ cơ sở. Hãy kiểm tra lại trạng thái phiên làm việc.",
+          "FORBIDDEN_ROLE": "Chỉ tài khoản ở vai trò Khách hàng mới có thể đăng ký mở cơ sở mới.",
+          "INVALID_INPUT": "Thông tin đăng ký cơ sở chưa hợp lệ. Vui lòng kiểm tra lại các trường đã nhập."
+        },
+        "unknownTitle": "Chưa xác nhận được kết quả đăng ký từ máy chủ",
+        "unknownDescription": "Kết nối bị gián đoạn sau khi gửi đăng ký. Dữ liệu nháp vẫn được giữ nguyên; hãy kiểm tra lại phiên làm việc với máy chủ trước khi gửi lại để tránh đăng ký trùng.",
+        "reconcileButton": "Kiểm tra lại với máy chủ",
+        "reconciling": "Đang kiểm tra với máy chủ…",
+        "reconcileStillCustomer": "Máy chủ hiện vẫn ghi nhận tài khoản ở vai trò Khách hàng. Nếu đăng ký trước chưa thành công, bạn có thể kiểm tra lại sau giây lát hoặc gửi lại biểu mẫu."
       }
     },
     "pets": {

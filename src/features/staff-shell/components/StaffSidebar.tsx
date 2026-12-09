@@ -26,6 +26,6 @@ export default function StaffSidebar() {
       <UserAvatar size={54} className={styles.avatar} />
       <div><p>{staffName}</p><span>{vi.staff.shell.sidebar.bookings}{" "}<strong>{vi.staff.shell.sidebar.staffRole}</strong></span></div>
     </div>
-    <StaffNavigation label={vi.staff.shell.sidebar.navigationLabel} />
+    <StaffNavigation label={vi.staff.shell.sidebar.navigationLabel} surface="sidebar" />
   </aside>;
 }

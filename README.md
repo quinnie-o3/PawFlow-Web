@@ -21,9 +21,9 @@ PawFlow Web được xây dựng trên **Next.js 16 (App Router)**, **React 19**
   - Tương phản màu đo trên DOM thực đạt chuẩn WCAG 2.1 AA, `@layer base` cho reset link trong Tailwind v4, Skip-Link đồng bộ trên cả **5 Shells**, vòng bẫy focus chuẩn trên `<dialog>`, không dùng `window.alert`.
   - Error Taxonomy thống nhất `400..5xx` tiếng Việt kèm cầu nối **`X-Request-ID` ↔ `X-Correlation-Id`** ghi trực tiếp vào `admin_activity_logs` trên PostgreSQL 16.
 - **Quy mô kiểm kê thực tế trên mã nguồn**:
-  - **34** tệp `page.tsx` (**32** màn hình + **2** trang chuyển hướng `/` và `/staff`) + **4** error/not-found boundaries + **5** Shells.
-  - **98** server operations phía Next.js (**95** dưới `/api/bff/*` + **3** dưới `/api/recovery/auth/*`).
-  - Tiêu thụ live **107/121 (88.4%)** endpoints OpenAPI của `PawFlow-API` (`14/121` endpoints chưa tiêu thụ được công bố minh bạch trong [docs/FE-018-060-screen-contract-traceability-matrix.md](docs/FE-018-060-screen-contract-traceability-matrix.md)).
+  - **37** tệp `page.tsx` (**35** màn hình + **2** trang chuyển hướng / điều phối `/` và `/staff`) + **4** error/not-found boundaries + **5** Shells (tích hợp AccountMenu WCAG 2.1 AA cho Owner/Staff/Admin, cổng `/` thông minh, thanh toán mô phỏng + QR SVG nội bộ, tự đăng ký mở cơ sở, quản lý nhân viên `/dashboard/staff`, cùng Staff Shell 3 mục `/staff/bookings`, `/staff/services`, `/staff/profile`).
+  - **107** server operations phía Next.js (**104** dưới `/api/bff/*` + **3** dưới `/api/recovery/auth/*`).
+  - Tiêu thụ live **116/121 (95.9%)** endpoints OpenAPI của `PawFlow-API` (`5/121` endpoints chưa tiêu thụ gồm 3 operational probes + 2 legacy non-paginated routes được công bố minh bạch trong [docs/FE-018-060-screen-contract-traceability-matrix.md](docs/FE-018-060-screen-contract-traceability-matrix.md)).
 
 ---
 
@@ -127,17 +127,17 @@ npm run start
 
 | Cổng / Suite | Lệnh thực thi | Phạm vi xác minh |
 | :-- | :-- | :-- |
-| **Gate 1** | `node scripts/test-staff-admin.mjs` | Unit tests Staff & Admin live workflows, RBAC, uncertain reconcile (`200` tests) |
-| **Gate 2** | `npm run test:account-session` | Unit tests Auth, Recovery, Turnstile, Account, Pets, Route Guards (`106` tests) |
+| **Gate 1** | `node scripts/test-staff-admin.mjs` | Unit tests Staff & Admin live workflows, RBAC, uncertain reconcile (`204` tests) |
+| **Gate 2** | `npm run test:account-session` | Unit tests Auth, Recovery, Turnstile, Account, Provider Onboarding, Pets, Route Guards (`111` tests) |
 | **Gate 2b** | `BFF_DATABASE_URL=<qa_pg16_url> npm run test:account-session -- --shared-store` | Kiểm thử BFF PostgreSQL shared-store, concurrency lease lock & HTTP policy (`scripts/test-bff-store.mjs`, `scripts/test-bff-http.mjs`) |
-| **Gate 3** | `node scripts/test-provider.mjs` | Unit tests Provider Dashboard, Bookings, Services, Availability, Reviews, Profile (`128` tests) |
+| **Gate 3** | `node scripts/test-provider.mjs` | Unit tests Provider Dashboard, Bookings, Payments/QR, Staff Mgmt, Services, Availability, Reviews, Profile (`136` tests) |
 | **Gate 4** | `node scripts/test-booking.mjs` | Unit tests Customer Booking, Idempotency, 409 Conflict, Reviews & Complaints (`59` tests) |
-| **Gate 5** | `node scripts/test-search.mjs` | Unit tests Search, Public Catalog, Notifications, Push Lifecycle/Delivery, Security Headers, Error Taxonomy & WCAG 2.1 AA (`112` tests) |
+| **Gate 5** | `node scripts/test-search.mjs` | Unit tests Search, Public Catalog, Notifications, Push Lifecycle/Delivery, Security Headers, Error Taxonomy & WCAG 2.1 AA (`113` tests) |
 | **Gate 6** | `npm run lint` | Kiểm tra ESLint (`0` errors, `0` warnings) |
 | **Gate 7** | `NEXT_PUBLIC_API_URL=http://localhost:8000/api npm run build` | Build production Next.js 16 (kiểm `.next/BUILD_ID` & `0` browser sourcemaps) |
 | **Gate 8** | `npx tsc --noEmit` | Kiểm tra kiểu TypeScript nghiêm ngặt (`0` errors) |
 | **E2E 4 Vai trò (`FE-036`)** | `node scripts/e2e-4roles-smoke.mjs` | 9 kịch bản đầu–cuối `S01..S09` trên PostgreSQL 16 cô lập (`^pawflow_qa_`), BE + FE thật và Negative RBAC |
-| **Kiểm toán Tài liệu** | `node scripts/verify-traceability-docs.mjs` | Đối soát tự động 1-1 giữa mã nguồn thực tế (`34` pages, `4` boundaries, `98` server ops, `15` env vars, `121` BE endpoints) và bộ tài liệu |
+| **Kiểm toán Tài liệu** | `node scripts/verify-traceability-docs.mjs` | Đối soát tự động 1-1 giữa mã nguồn thực tế (`37` pages, `4` boundaries, `107` server ops, `15` env vars, `121` BE endpoints — `116/121` live) và bộ tài liệu |
 
 ---
 
@@ -145,7 +145,7 @@ npm run start
 
 ### Hồ sơ Kiến trúc, Bàn giao & Truy vết Chính
 - [docs/FE-044-frontend-handover.md](docs/FE-044-frontend-handover.md) — Hồ sơ bàn giao kỹ thuật toàn diện Frontend + BFF (`FE-044`).
-- [docs/FE-018-060-screen-contract-traceability-matrix.md](docs/FE-018-060-screen-contract-traceability-matrix.md) — Ma trận kiểm kê màn hình, 98 server operations, độ phủ 121 BE OpenAPI endpoints và truy vết `FE-001 → FE-060` (`FE-018` + `FE-060`).
+- [docs/FE-018-060-screen-contract-traceability-matrix.md](docs/FE-018-060-screen-contract-traceability-matrix.md) — Ma trận kiểm kê màn hình (`37` pages), `107` server operations, độ phủ `116/121` (`95.9%`) BE OpenAPI endpoints và truy vết `FE-001 → FE-060` (`FE-018` + `FE-060`).
 - [docs/FE-059-operations-runbook.md](docs/FE-059-operations-runbook.md) — Sổ tay vận hành, triển khai 4 tầng, Rollback Case A/B/C, xoay khóa bí mật và SW Kill-Switch (`FE-059`).
 - [docs/PAWFLOW_RULES.md](docs/PAWFLOW_RULES.md) · [docs/PROJECT_SHEET.csv](docs/PROJECT_SHEET.csv) · [docs/PROPOSAL.md](docs/PROPOSAL.md) · [docs/locale-vi.md](docs/locale-vi.md) — Quy chuẩn phát triển, kế hoạch 60 hạng mục FE và đặc tả ngôn ngữ tiếng Việt.
 

@@ -20,23 +20,23 @@ PawFlow-Web/
 │   ├── bff-db.mjs                  # CLI migrate / check / cleanup bảng pawflow_bff.sessions
 │   ├── e2e-4roles-smoke.mjs        # Automated Multi-Role E2E Suite 9 kịch bản S01..S09 (FE-036)
 │   ├── verify-traceability-docs.mjs# Cổng kiểm toán tự động đối soát mã nguồn ↔ tài liệu
-│   ├── test-staff-admin.mjs        # Gate 1 (200 unit tests)
-│   ├── test-account-session.mjs    # Gate 2 (106 unit tests) + Gate 2b (--shared-store PG16)
+│   ├── test-staff-admin.mjs        # Gate 1 (204 unit tests)
+│   ├── test-account-session.mjs    # Gate 2 (111 unit tests) + Gate 2b (--shared-store PG16)
 │   ├── test-bff-store.mjs          # Kiểm thử lease lock & AES-256-GCM trên PG16 thật
 │   ├── test-bff-http.mjs           # Kiểm thử hợp đồng HTTP BFF, CSRF, RBAC projection
-│   ├── test-provider.mjs           # Gate 3 (128 unit tests)
+│   ├── test-provider.mjs           # Gate 3 (136 unit tests)
 │   ├── test-booking.mjs            # Gate 4 (59 unit tests)
-│   └── test-search.mjs             # Gate 5 (112 unit tests — Search, Push, CSP, Taxonomy, WCAG)
+│   └── test-search.mjs             # Gate 5 (113 unit tests — Search, Push, CSP, Taxonomy, WCAG)
 ├── src/
 │   ├── proxy.ts                    # Next.js 16 Proxy: Dynamic Nonce CSP + Layer-1 Route Gate
-│   ├── app/                        # 34 page.tsx (32 màn hình + 2 redirect) + 4 boundaries + 2 API Route Handlers
-│   ├── components/                 # Shared Header, Sidebar, UserAvatar, DashboardDialog, AuthPageLayout
-│   ├── features/                   # 20+ module nghiệp vụ theo domain & 4 vai trò
+│   ├── app/                        # 37 page.tsx (35 màn hình + 2 điều phối/redirect) + 4 boundaries + 2 API Route Handlers
+│   ├── components/                 # Shared Header, Sidebar, AccountMenu (WCAG 2.1 AA), UserAvatar, DashboardDialog, AuthPageLayout
+│   ├── features/                   # 20+ module nghiệp vụ theo domain & 4 vai trò (bao gồm thanh toán mô phỏng/QR, onboarding, nhân sự, Staff 3 mục)
 │   └── lib/
 │       ├── api/                    # config.ts, transport.ts, errors.ts, identity.ts, queryCache.ts
 │       ├── observability/          # correlation.ts (X-Request-ID ↔ X-Correlation-Id), errorReport.ts
 │       ├── security/               # headers.ts (Dynamic Nonce CSP, HSTS, API/SW security headers)
-│       ├── server/bff/             # handler.ts (95 BFF ops), store.ts (PG16 AES-256-GCM)
+│       ├── server/bff/             # handler.ts (104 BFF ops, gồm PUT/GET/POST/PATCH/DELETE), store.ts (PG16 AES-256-GCM)
 │       └── a11y/                   # accessibility.test.tsx (WCAG 2.1 AA regression tests)
 ├── .env.example                    # Danh mục mẫu 14 khóa biến môi trường (cùng NODE_ENV = 15 biến)
 ├── next.config.ts                  # poweredByHeader: false, SW headers (productionBrowserSourceMaps mặc định false của Next.js, 0 .map trong .next/static/)
@@ -53,9 +53,9 @@ Mọi tuyến giao diện được phân nhóm vào đúng **5 Shells** độc l
 | :-: | :-- | :-- | :-- | :-- |
 | 1 | **Public / Discovery Shell** | `src/app/(customer)/(discovery)/layout.tsx` (`DiscoveryHeader`, `DiscoveryFooter`) | `#discovery-content` | Public + nút chuông `<Bell>` định tuyến theo vai trò; `overflowPx === 0` ở `390×844` |
 | 2 | **Customer Account Shell** | `src/app/(customer)/(account-workspace)/layout.tsx` (`CustomerShell`, `CustomerHeader`, `CustomerSidebar`) | `#customer-content` | `CUSTOMER` (`/account`, `/account/pets`, `/bookings*`, `/notifications*`); lề responsive `32/24/16px` |
-| 3 | **Provider Dashboard Shell** | `src/app/dashboard/layout.tsx` (`Header`, `Sidebar`) | `#dashboard-main` | `PROVIDER_OWNER` (`/dashboard/*`); **`Header = 68px`**, **`Sidebar = 285px`** (thu gọn `80px`, `7` mục điều hướng), lề `32/24/16px` (`xl:px-8 sm:px-6 px-4`) |
-| 4 | **Staff Shell** | `src/app/staff/layout.tsx` (`StaffShell`, `StaffHeader`, `StaffSidebar`) | `#staff-main` | `PROVIDER_STAFF` (`/staff/bookings`); **`Header = 68px`**, **`Sidebar = 285px`**, `<UserAvatar />` dữ liệu phiên thật |
-| 5 | **Admin Shell** | `src/app/admin/layout.tsx` (`AdminShell`, `AdminHeader`, `AdminSidebar`) | `#admin-main` | `ADMIN` (`/admin/*`); **`Header = 68px`**, **`Sidebar = 285px`**, lề đồng bộ, tiêu đề sạch `"PawFlow Admin — Quản trị hệ thống"` |
+| 3 | **Provider Dashboard Shell** | `src/app/dashboard/layout.tsx` (`Header`, `Sidebar`, `AccountMenu`) | `#dashboard-main` | `PROVIDER_OWNER` (`/dashboard/*`, gồm `/dashboard/staff`); **`Header = 68px`**, **`Sidebar = 285px`** (thu gọn `80px`, `7` mục điều hướng), lề `32/24/16px` (`xl:px-8 sm:px-6 px-4`) |
+| 4 | **Staff Shell** | `src/app/staff/layout.tsx` (`StaffShell`, `StaffHeader`, `StaffSidebar`, `AccountMenu`) | `#staff-main` | `PROVIDER_STAFF` (`/staff/bookings`, `/staff/services`, `/staff/profile`); **`Header = 68px`**, **`Sidebar = 285px`**, `<UserAvatar />` dữ liệu phiên thật |
+| 5 | **Admin Shell** | `src/app/admin/layout.tsx` (`AdminShell`, `AdminHeader`, `AdminSidebar`, `AccountMenu`) | `#admin-main` | `ADMIN` (`/admin/*`); **`Header = 68px`**, **`Sidebar = 285px`**, lề đồng bộ, tiêu đề sạch `"PawFlow Admin — Quản trị hệ thống"` |
 
 *(Các trang xác thực `/login`, `/register`, `/register/verify-email` sử dụng `AuthPageLayout` với cân bằng chiều cao 2 cột `heightDiffPx === 0` trên `1440×900` và `1024×768`; trang `/security` phục vụ chung cả 4 vai trò đã đăng nhập.)*
 
@@ -69,7 +69,7 @@ Mọi tuyến giao diện được phân nhóm vào đúng **5 Shells** độc l
 - Xoay cookie chống Session Fixation (`002_login_rotation.sql`): sau khi `POST /api/bff/auth/login` hoặc `/register` xác thực thành công với `PawFlow-API`, BFF phát hành cookie mới, lưu liên kết `previous_id_hash`/`previous_generation`, và vô hiệu hóa cookie cũ.
 
 ### 3.2. Chống CSRF & Lease Lock làm mới token đa tiến trình
-- **CSRF (`trustedOrigin()` trong `handler.ts` & `recoveryProxy.ts`)**: mọi request non-GET (`POST`, `PATCH`, `DELETE`) bắt buộc có `Origin` khớp chính xác `BFF_APP_ORIGIN` và `Sec-Fetch-Site` thuộc `same-origin` hoặc `none` (vi phạm trả ngay `403 CSRF_REJECTED`).
+- **CSRF (`trustedOrigin()` trong `handler.ts` & `recoveryProxy.ts`)**: mọi request non-GET (`POST`, `PUT`, `PATCH`, `DELETE`) bắt buộc có `Origin` khớp chính xác `BFF_APP_ORIGIN` và `Sec-Fetch-Site` thuộc `same-origin` hoặc `none` (vi phạm trả ngay `403 CSRF_REJECTED`).
 - **Refresh Lock liên tiến trình (`store.access()`)**: khi access token hết hạn (`JWT_ACCESS_TOKEN_TTL_SECONDS = 900s`), đúng **1** Web worker giành được lease `state = 'refreshing'` (`lease_until = +20s`, `authenticating = +25s`), gọi `POST /auth/refresh` một lần duy nhất lên `PawFlow-API`, đối chiếu `GET /auth/me` khớp `user_id`, rồi giải phóng lease cho các request đang chờ. Nếu worker chết giữa chừng (`SIGKILL`), `store.read()` tự fail-closed thu hồi row sau khi hết cửa sổ lease, tuyệt đối không tái sử dụng refresh token đã quay vòng.
 - **Không refresh khi `403`**: mã lỗi `403 FORBIDDEN` từ BE giữ nguyên phiên hiện hành và không kích hoạt `refresh` hay `revoke`; chỉ `401` mới kích hoạt thu hồi phiên BFF (`store.revoke()`).
 
@@ -148,7 +148,7 @@ Mọi tuyến giao diện được phân nhóm vào đúng **5 Shells** độc l
 ```bash
 node scripts/verify-traceability-docs.mjs
 ```
-Kiểm chứng tự động 1-1: đã xóa sạch `PawPal-Web`, không rò rỉ đường dẫn máy cá nhân/secret, khớp chính xác `34` `page.tsx`, `4` boundaries, `98` server ops (`95` BFF + `3` recovery), `15` biến môi trường và `121` BE OpenAPI endpoints (`107` consumed + `14` unconsumed).
+Kiểm chứng tự động 1-1: đã xóa sạch `PawPal-Web`, không rò rỉ đường dẫn máy cá nhân/secret, khớp chính xác `37` `page.tsx`, `4` boundaries, `107` server ops (`104` BFF + `3` recovery), `15` biến môi trường và `121` BE OpenAPI endpoints (`116` consumed + `5` unconsumed).
 
 ### 7.3. Đối chiếu chéo với Sổ tay Vận hành (`FE-059`)
 Toàn bộ quy trình triển khai 4 tầng (**BE DB → BE API → BFF DB → FE Next.js**), bảng 15 biến môi trường & biến BE đối xứng, ma trận **Rollback Case A / Case B / Case C** (gồm thu hồi đồng bộ `auth_sessions` ↔ `pawflow_bff.sessions`), **Secret Rotation Playbook** (đặc biệt lưu ý **cấm xoay định kỳ `PUSH_REGISTRATION_HASH_KEY`** và xoay bảo trì ngắn `BFF_TOKEN_ENCRYPTION_KEY`), và **Service Worker Kill-Switch 2 tầng** được quy định chi tiết tại [docs/FE-059-operations-runbook.md](FE-059-operations-runbook.md).

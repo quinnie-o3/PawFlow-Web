@@ -10,6 +10,8 @@ import {
   getProviderLifecyclePermissions,
   isProfileNotFoundError,
   PROVIDER_API_ERROR_CODES,
+  PROVIDER_PAYMENT_ERROR_CODES,
+  PROVIDER_STAFF_ERROR_CODES,
   type ProviderSessionSnapshot,
 } from "./lifecycle";
 
@@ -246,6 +248,15 @@ describe("Provider error localization and 404 detection", () => {
   it("maps every single ProviderApiErrorCode to a non-empty Vietnamese message", () => {
     assert.equal(PROVIDER_API_ERROR_CODES.length, 45);
     for (const code of PROVIDER_API_ERROR_CODES) {
+      const message = getProviderErrorMessageByCode(code);
+      assert.equal(typeof message, "string");
+      assert.ok(message.trim().length > 0, `${code} must not be empty`);
+      assert.notEqual(message, code, `${code} must be localized, not raw code`);
+    }
+    for (const code of [
+      ...PROVIDER_PAYMENT_ERROR_CODES,
+      ...PROVIDER_STAFF_ERROR_CODES,
+    ]) {
       const message = getProviderErrorMessageByCode(code);
       assert.equal(typeof message, "string");
       assert.ok(message.trim().length > 0, `${code} must not be empty`);

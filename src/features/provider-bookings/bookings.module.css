@@ -685,7 +685,187 @@
   color: var(--text-muted);
 }
 
+.statusCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.paymentBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.paymentPaid {
+  color: #0d623b;
+  background: #dcf2e7;
+}
+
+.paymentUnpaid {
+  color: #704300;
+  background: #f9ebd2;
+}
+
+.paymentFailed {
+  color: #931c27;
+  background: #fbe1e4;
+}
+
+.paymentPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #dfd6ec;
+  border-radius: 12px;
+  background: #faf7fe;
+}
+
+.paymentHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.paymentHeader h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent-hover);
+}
+
+.paymentFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--booking-border);
+}
+
+.paymentFacts dt {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.paymentFacts dd {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.paymentForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.paymentFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fieldLabel select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.fieldLabel select:disabled {
+  background: #f3f1f7;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.qrCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed #9a66cc;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.qrCardHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-hover);
+  font-size: 13px;
+}
+
+.qrCardBody {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.qrFrame {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border: 1px solid #dfd6ec;
+  border-radius: 10px;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.qrInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.qrMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qrMeta dt {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.qrMeta dd {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.qrMeta code {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f5ebff;
+  color: #410075;
+  font-weight: 700;
+  font-size: 12px;
+}
+
 @media (max-width: 767px) {
+  .paymentFacts,
+  .paymentFieldGrid {
+    grid-template-columns: 1fr;
+  }
   .intro {
     flex-direction: column;
     align-items: flex-start;

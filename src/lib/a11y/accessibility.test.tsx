@@ -376,4 +376,43 @@ describe("FE-038 Shell Landmarks, Skip-Links, Live Regions, and Popovers", () =>
     const discovery = readWorkspaceFile("src/features/customer-discovery/components/PublicDiscoveryPage.tsx");
     assert.match(discovery, /className=\{styles\.categories\}\s+role="group"/);
   });
+
+  it("enforces WCAG 2.1 AA menu semantics, keyboard controls, contrast, and VI/EN cleanup on AccountMenu and 3 Shell Headers", () => {
+    const accountMenu = readWorkspaceFile("src/components/AccountMenu.tsx");
+    assert.match(accountMenu, /aria-haspopup="menu"/);
+    assert.match(accountMenu, /aria-expanded=\{open\}/);
+    assert.match(accountMenu, /aria-controls=\{menuId\}/);
+    assert.match(accountMenu, /role="menu"/);
+    assert.match(accountMenu, /role="menuitem"/);
+    assert.match(accountMenu, /"Escape"/);
+    assert.match(accountMenu, /"ArrowDown"/);
+    assert.match(accountMenu, /"ArrowUp"/);
+    assert.match(accountMenu, /"Home"/);
+    assert.match(accountMenu, /"End"/);
+    assert.match(accountMenu, /cleanupLocalPushSession\(\)/);
+    assert.ok(!/\bwindow\.alert\b|\bwindow\.confirm\b/.test(accountMenu));
+
+    const menuPairs: readonly [string, Rgb, Rgb][] = [
+      ["AccountMenu.item on white", parseHex("#1f1633"), parseHex("#ffffff")],
+      ["AccountMenu.item hover", parseHex("#410075"), parseHex("#f5ebff")],
+      ["AccountMenu.summaryEmail", parseHex("#52525b"), parseHex("#ffffff")],
+      ["AccountMenu.logoutItem on white", parseHex("#931c27"), parseHex("#ffffff")],
+      ["AccountMenu.logoutItem hover", parseHex("#7f1420"), parseHex("#fff1f2")],
+      ["AccountMenu.errorBox", parseHex("#931c27"), parseHex("#fff4f5")],
+    ];
+    for (const [label, fg, bg] of menuPairs) {
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(ratio >= 4.5, `${label} contrast was ${ratio.toFixed(2)}`);
+    }
+
+    for (const headerPath of [
+      "src/components/Header.tsx",
+      "src/features/staff-shell/components/StaffHeader.tsx",
+      "src/features/admin-shell/components/AdminHeader.tsx",
+    ]) {
+      const src = readWorkspaceFile(headerPath);
+      assert.match(src, /<AccountMenu\b/, `${headerPath} must mount AccountMenu`);
+      assert.ok(!/VI\s*\/\s*EN/.test(src), `${headerPath} must not render disabled VI / EN button`);
+    }
+  });
 });

@@ -485,6 +485,170 @@ globalThis.fetch = async (url, init) => {
         internalLeak: "SECRET",
       },
     ]);
+  // Cluster 11A: 9 Proposal Business APIs (Payments, Provider Onboarding, Provider Staff)
+  if (endpoint.endsWith("/payments/provider") && init.method === "GET") {
+    return Response.json([
+      {
+        id: "9007199254740999",
+        bookingId: "9007199254740993",
+        amount: "250000.00",
+        method: "QR",
+        paymentStatus: "PAID",
+        paidAt: "2026-12-09T08:30:00.000Z",
+        createdAt: "2026-12-09T08:30:00.000Z",
+        updatedAt: "2026-12-09T08:30:00.000Z",
+        internalSecret: "SECRET_PAY",
+      },
+    ]);
+  }
+  if (endpoint.endsWith("/payments/provider/booking/9007199254740993") && init.method === "GET") {
+    return Response.json({
+      id: "9007199254740999",
+      bookingId: "9007199254740993",
+      amount: "250000.00",
+      method: "QR",
+      paymentStatus: "PAID",
+      paidAt: "2026-12-09T08:30:00.000Z",
+      createdAt: "2026-12-09T08:30:00.000Z",
+      updatedAt: "2026-12-09T08:30:00.000Z",
+      internalSecret: "SECRET_PAY",
+    });
+  }
+  if (endpoint.endsWith("/payments/provider/booking/999999") && init.method === "GET") {
+    return Response.json(
+      { statusCode: 404, message: "Payment record was not found for this booking" },
+      { status: 404 },
+    );
+  }
+  if (endpoint.endsWith("/payments/provider/booking/9007199254740993") && init.method === "PUT") {
+    const parsed = init.body ? JSON.parse(String(init.body)) : {};
+    return Response.json({
+      id: "9007199254740999",
+      bookingId: "9007199254740993",
+      amount: "250000.00",
+      method: parsed.method ?? null,
+      paymentStatus: parsed.paymentStatus,
+      paidAt: parsed.paymentStatus === "PAID" ? "2026-12-09T08:30:00.000Z" : null,
+      createdAt: "2026-12-09T08:30:00.000Z",
+      updatedAt: "2026-12-09T08:35:00.000Z",
+      internalSecret: "SECRET_PAY",
+    });
+  }
+  if (endpoint.endsWith("/payments/provider/booking/777777") && init.method === "PUT") {
+    return Response.json(
+      { statusCode: 409, message: "Payment status can only be managed for completed bookings" },
+      { status: 409 },
+    );
+  }
+  if (endpoint.endsWith("/payments/provider/booking/777778") && init.method === "PUT") {
+    return Response.json(
+      { statusCode: 409, message: "A payment record already exists for this booking" },
+      { status: 409 },
+    );
+  }
+  if (endpoint.endsWith("/providers") && init.method === "POST") {
+    const parsed = init.body ? JSON.parse(String(init.body)) : {};
+    if (parsed.businessName === "Duplicate Clinic") {
+      return Response.json(
+        { statusCode: 409, message: "Provider profile already exists for this account" },
+        { status: 409 },
+      );
+    }
+    return Response.json(
+      {
+        id: "9007199254740995",
+        ownerId: "9007199254740997",
+        businessName: parsed.businessName,
+        address: parsed.address,
+        phone: parsed.phone ?? null,
+        description: parsed.description ?? null,
+        approvalStatus: "PENDING",
+        ratingAvg: "0",
+        ratingCount: 0,
+        createdAt: "2026-12-09T09:00:00.000Z",
+        updatedAt: "2026-12-09T09:00:00.000Z",
+        internalSecret: "SECRET_PROV",
+      },
+      { status: 201 },
+    );
+  }
+  if (endpoint.endsWith("/providers/staff") && init.method === "GET") {
+    return Response.json([
+      {
+        id: "9007199254740993",
+        providerId: "9007199254740995",
+        userId: "9007199254740999",
+        position: "Chuyên viên Spa",
+        status: "ACTIVE",
+        createdAt: "2026-12-09T09:00:00.000Z",
+        updatedAt: "2026-12-09T09:00:00.000Z",
+        internalSecret: "SECRET_STAFF",
+      },
+    ]);
+  }
+  if (endpoint.endsWith("/providers/staff") && init.method === "POST") {
+    const parsed = init.body ? JSON.parse(String(init.body)) : {};
+    if (parsed.userId === "888881") {
+      return Response.json(
+        { statusCode: 409, message: "Only customer accounts can be assigned as provider staff" },
+        { status: 409 },
+      );
+    }
+    if (parsed.userId === "888882") {
+      return Response.json(
+        { statusCode: 400, message: "Provider owner cannot be added as provider staff" },
+        { status: 400 },
+      );
+    }
+    return Response.json(
+      {
+        id: "9007199254740993",
+        providerId: "9007199254740995",
+        userId: parsed.userId,
+        position: parsed.position ?? null,
+        status: "ACTIVE",
+        createdAt: "2026-12-09T09:00:00.000Z",
+        updatedAt: "2026-12-09T09:00:00.000Z",
+        internalSecret: "SECRET_STAFF",
+      },
+      { status: 201 },
+    );
+  }
+  if (endpoint.endsWith("/providers/staff/9007199254740993") && init.method === "GET") {
+    return Response.json({
+      id: "9007199254740993",
+      providerId: "9007199254740995",
+      userId: "9007199254740999",
+      position: "Chuyên viên Spa",
+      status: "ACTIVE",
+      createdAt: "2026-12-09T09:00:00.000Z",
+      updatedAt: "2026-12-09T09:00:00.000Z",
+      internalSecret: "SECRET_STAFF",
+    });
+  }
+  if (endpoint.endsWith("/providers/staff/999998") && init.method === "GET") {
+    return Response.json(
+      { statusCode: 404, message: "Provider staff record not found" },
+      { status: 404 },
+    );
+  }
+  if (endpoint.endsWith("/providers/staff/9007199254740993") && init.method === "PATCH") {
+    const parsed = init.body ? JSON.parse(String(init.body)) : {};
+    return Response.json({
+      id: "9007199254740993",
+      providerId: "9007199254740995",
+      userId: "9007199254740999",
+      position: parsed.position !== undefined ? parsed.position : "Chuyên viên Spa",
+      status: parsed.status ?? "ACTIVE",
+      createdAt: "2026-12-09T09:00:00.000Z",
+      updatedAt: "2026-12-09T09:10:00.000Z",
+      internalSecret: "SECRET_STAFF",
+    });
+  }
+  if (endpoint.endsWith("/providers/staff/9007199254740993") && init.method === "DELETE") {
+    assert.equal(init.body, undefined);
+    return new Response(null, { status: 204 });
+  }
   if (endpoint.endsWith("/auth/logout"))
     return new Response(null, { status: 204 });
   throw new Error("Unexpected upstream operation");
@@ -1051,6 +1215,245 @@ try {
   assert.equal((await request("admin/complaints/801/resolve", "PATCH", { adminNote: "bad\u0000" })).status, 400);
   console.log(
     "PASS 16 Cluster 7B reviews & complaints BFF routes enforce validation, CSRF, no-store and projection",
+  );
+  // Cluster 11A: 9 Proposal Business APIs (Payments PUT/GET, Provider Onboarding POST, Provider Staff CRUD)
+  const c11aPayments = await request("payments/provider", "GET");
+  assert.equal(c11aPayments.status, 200);
+  assert.match(c11aPayments.headers.get("cache-control"), /no-store/);
+  assert.equal(c11aPayments.headers.get("vary"), "Cookie");
+  const c11aPaymentsText = await c11aPayments.text();
+  assert(!c11aPaymentsText.includes("SECRET_PAY"));
+  const c11aPaymentsJson = JSON.parse(c11aPaymentsText);
+  assert.equal(c11aPaymentsJson[0].id, "9007199254740999");
+  assert.equal(c11aPaymentsJson[0].bookingId, "9007199254740993");
+
+  const c11aPaymentOne = await request("payments/provider/booking/9007199254740993", "GET");
+  assert.equal(c11aPaymentOne.status, 200);
+  assert.equal((await c11aPaymentOne.json()).amount, "250000.00");
+  const callsBeforeBadPayId = calls.length;
+  assert.equal((await request("payments/provider/booking/0", "GET")).status, 404);
+  assert.equal(calls.length, callsBeforeBadPayId);
+
+  const c11aPayment404 = await request("payments/provider/booking/999999", "GET");
+  assert.equal(c11aPayment404.status, 404);
+  assert.equal((await c11aPayment404.json()).code, "PAYMENT_NOT_FOUND");
+
+  const c11aPaymentPut = await request("payments/provider/booking/9007199254740993", "PUT", {
+    paymentStatus: "PAID",
+    method: "QR",
+  });
+  assert.equal(c11aPaymentPut.status, 200);
+  assert.match(c11aPaymentPut.headers.get("cache-control"), /no-store/);
+  assert.equal(c11aPaymentPut.headers.get("vary"), "Cookie");
+  const c11aPaymentPutText = await c11aPaymentPut.text();
+  assert(!c11aPaymentPutText.includes("SECRET_PAY"));
+  assert.equal(JSON.parse(c11aPaymentPutText).paymentStatus, "PAID");
+
+  assert.equal(
+    (
+      await request(
+        "payments/provider/booking/9007199254740993",
+        "PUT",
+        { paymentStatus: "PAID", method: "QR" },
+        { origin: "https://evil.example" },
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await request("payments/provider/booking/9007199254740993", "PUT", {
+        paymentStatus: "INVALID",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await request("payments/provider/booking/9007199254740993", "PUT", {
+        paymentStatus: "PAID",
+        amount: "1.00",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await (
+        await request("payments/provider/booking/777777", "PUT", {
+          paymentStatus: "PAID",
+          method: "CASH",
+        })
+      ).json()
+    ).code,
+    "PAYMENT_BOOKING_NOT_COMPLETED",
+  );
+  assert.equal(
+    (
+      await (
+        await request("payments/provider/booking/777778", "PUT", {
+          paymentStatus: "PAID",
+          method: "CASH",
+        })
+      ).json()
+    ).code,
+    "PAYMENT_DUPLICATE",
+  );
+
+  const c11aCreateProvider = await request("providers", "POST", {
+    businessName: "PawCare Onboarding Q7",
+    address: "123 Nguyễn Văn Linh, Quận 7",
+    phone: "   ",
+    description: "",
+  });
+  assert.equal(c11aCreateProvider.status, 201);
+  assert.match(c11aCreateProvider.headers.get("cache-control"), /no-store/);
+  const c11aCreateProvText = await c11aCreateProvider.text();
+  assert(!c11aCreateProvText.includes("SECRET_PROV"));
+  const c11aCreateProvJson = JSON.parse(c11aCreateProvText);
+  assert.equal(c11aCreateProvJson.id, "9007199254740995");
+  assert.equal(c11aCreateProvJson.ownerId, "9007199254740997");
+  assert.equal(c11aCreateProvJson.approvalStatus, "PENDING");
+  assert.equal(
+    (
+      await request("providers", "POST", {
+        businessName: "PawCare",
+        address: "12345",
+        approvalStatus: "APPROVED",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await request(
+        "providers",
+        "POST",
+        { businessName: "PawCare", address: "12345" },
+        { origin: "https://evil.example" },
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await (
+        await request("providers", "POST", {
+          businessName: "Duplicate Clinic",
+          address: "123 Nguyễn Huệ, Q1",
+        })
+      ).json()
+    ).code,
+    "PROVIDER_ALREADY_EXISTS",
+  );
+
+  const c11aStaffList = await request("providers/staff", "GET");
+  assert.equal(c11aStaffList.status, 200);
+  const c11aStaffListText = await c11aStaffList.text();
+  assert(!c11aStaffListText.includes("SECRET_STAFF"));
+  const c11aStaffListJson = JSON.parse(c11aStaffListText);
+  assert.deepEqual(Object.keys(c11aStaffListJson[0]).sort(), [
+    "createdAt",
+    "id",
+    "position",
+    "providerId",
+    "status",
+    "updatedAt",
+    "userId",
+  ]);
+  assert.equal(c11aStaffListJson[0].userId, "9007199254740999");
+
+  const c11aStaffCreate = await request("providers/staff", "POST", {
+    userId: "9007199254740999",
+    position: "Chuyên viên Spa",
+  });
+  assert.equal(c11aStaffCreate.status, 201);
+  assert.equal((await c11aStaffCreate.json()).userId, "9007199254740999");
+  assert.equal((await request("providers/staff", "POST", { userId: "0" })).status, 400);
+  assert.equal(
+    (await request("providers/staff", "POST", { userId: "9007199254740999", role: "ADMIN" })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await request(
+        "providers/staff",
+        "POST",
+        { userId: "9007199254740999" },
+        { origin: "https://evil.example" },
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await (await request("providers/staff", "POST", { userId: "888881" })).json()).code,
+    "STAFF_USER_NOT_CUSTOMER",
+  );
+  assert.equal(
+    (await (await request("providers/staff", "POST", { userId: "888882" })).json()).code,
+    "STAFF_OWNER_SELF_FORBIDDEN",
+  );
+
+  const c11aStaffDetail = await request("providers/staff/9007199254740993", "GET");
+  assert.equal(c11aStaffDetail.status, 200);
+  assert.equal((await c11aStaffDetail.json()).id, "9007199254740993");
+  assert.equal(
+    (await (await request("providers/staff/999998", "GET")).json()).code,
+    "STAFF_NOT_FOUND",
+  );
+
+  const c11aStaffPatch = await request("providers/staff/9007199254740993", "PATCH", {
+    position: "Trưởng nhóm Spa",
+    status: "ACTIVE",
+  });
+  assert.equal(c11aStaffPatch.status, 200);
+  const c11aStaffPatchJson = await c11aStaffPatch.json();
+  assert.equal(c11aStaffPatchJson.position, "Trưởng nhóm Spa");
+  assert.equal(c11aStaffPatchJson.status, "ACTIVE");
+  assert.equal(
+    (await request("providers/staff/9007199254740993", "PATCH", { status: "DELETED" })).status,
+    400,
+  );
+
+  const c11aStaffDelete = await handleBff(
+    new Request("https://app.example/api/bff/providers/staff/9007199254740993", {
+      method: "DELETE",
+      headers: {
+        origin: "https://app.example",
+        "sec-fetch-site": "same-origin",
+        cookie,
+        "x-bff-generation": generation,
+        "x-correlation-id": "corr-c11a-staff-del-01",
+      },
+    }),
+    "providers/staff/9007199254740993",
+  );
+  assert.equal(c11aStaffDelete.status, 204);
+  assert.match(c11aStaffDelete.headers.get("cache-control"), /no-store/);
+  assert.equal(c11aStaffDelete.headers.get("vary"), "Cookie");
+  assert.equal(c11aStaffDelete.headers.get("x-correlation-id"), "corr-c11a-staff-del-01");
+  const callsBeforeBadStaffId = calls.length;
+  assert.equal((await request("providers/staff/0", "DELETE", {})).status, 404);
+  assert.equal(calls.length, callsBeforeBadStaffId);
+  assert.equal(
+    (
+      await handleBff(
+        new Request("https://app.example/api/bff/providers/staff/9007199254740993", {
+          method: "DELETE",
+          headers: {
+            origin: "https://evil.example",
+            "sec-fetch-site": "same-origin",
+            cookie,
+            "x-bff-generation": generation,
+          },
+        }),
+        "providers/staff/9007199254740993",
+      )
+    ).status,
+    403,
+  );
+  console.log(
+    "PASS 9 Cluster 11A payments, provider onboarding & staff BFF routes enforce PUT CSRF, BIGINT, strict DTO, 204 DELETE and projections",
   );
   mode = "reject";
   const before = calls.length;

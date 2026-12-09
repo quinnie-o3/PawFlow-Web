@@ -35,6 +35,12 @@ export const queryKeys = {
     bookings: () => ["v1", "provider", "bookings"] as const,
     bookingDetail: (id: string) =>
       ["v1", "provider", "bookings", "detail", id] as const,
+    payments: () => ["v1", "provider", "payments"] as const,
+    paymentByBooking: (bookingId: string) =>
+      ["v1", "provider", "payments", "booking", bookingId] as const,
+    staff: () => ["v1", "provider", "staff"] as const,
+    staffDetail: (staffId: string) =>
+      ["v1", "provider", "staff", "detail", staffId] as const,
     reviewsAll: () => ["v1", "provider", "reviews"] as const,
     reviews: (canonicalQuery: string) =>
       ["v1", "provider", "reviews", "list", canonicalQuery] as const,
@@ -44,6 +50,7 @@ export const queryKeys = {
   },
   staff: {
     all: () => ["v1", "staff"] as const,
+    profile: () => ["v1", "staff", "profile"] as const,
     bookings: () => ["v1", "staff", "bookings"] as const,
     bookingDetail: (id: string) =>
       ["v1", "staff", "bookings", "detail", id] as const,

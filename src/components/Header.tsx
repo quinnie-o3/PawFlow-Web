@@ -7,6 +7,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Bell, Menu } from "lucide-react";
+import AccountMenu from "@/components/AccountMenu";
 import UserAvatar from "@/components/ui/UserAvatar";
 import NotificationDropdown from "@/features/provider-notifications/components/NotificationDropdown";
 
@@ -91,10 +92,14 @@ export default function Header({ provider = false }: { provider?: boolean }) {
             </Link>
           )}
 
-          <Link href="/dashboard/profile" prefetch={provider ? false : undefined} aria-label={provider ? vi.common.navigation.providerProfile : vi.common.a11y.userProfile}>
-            <UserAvatar size={44} />
-          </Link>
-          {provider && <>
+          {provider ? (
+            <AccountMenu role="PROVIDER_OWNER" avatarSize={40} />
+          ) : (
+            <Link href="/dashboard/profile" aria-label={vi.common.a11y.userProfile}>
+              <UserAvatar size={44} />
+            </Link>
+          )}
+          {provider && (
             <details ref={menu} className="relative min-[1440px]:hidden"
               onKeyDown={(event) => {
                 if (event.key === "Escape" && menu.current?.open) {
@@ -120,12 +125,7 @@ export default function Header({ provider = false }: { provider?: boolean }) {
                   className={`block rounded-[6px] px-3 py-2 text-[14px] leading-5 hover:bg-[var(--surface-primary)]${isActive(item.href) ? " bg-[var(--surface-primary)] font-bold" : ""}`}>{item.label}</Link>)}
               </nav>
             </details>
-            <span title={vi.common.language.unavailable} className="hidden min-[1440px]:block">
-              <button type="button" disabled aria-label={vi.common.language.switchUnavailable} className="flex h-9 w-[76px] cursor-not-allowed items-center justify-center rounded-[9px] bg-[var(--surface-primary)] text-[var(--accent-hover)]">
-                <span className="text-[12px] font-semibold leading-[18px]">VI / EN</span>
-              </button>
-            </span>
-          </>}
+          )}
         </div>
       </div>
     </header>

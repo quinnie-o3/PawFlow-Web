@@ -3,19 +3,19 @@
 **Phạm vi:** Đóng vai trò bảng kiểm toán chuẩn hợp nhất cho cả **`FE-018`** (UI Screen Inventory → API/DTO → Role) và **`FE-060`** (Final FE Feature `FE-001..FE-060` → BE Dependency → Test Evidence).
 
 **Mốc kiểm kê thực tế trên đĩa:**
-- **Frontend (`PawFlow-Web`):** nhánh `fix/fe-032-035-053-reconcile-cache-bigint-qa` (`PR #32`, `HEAD = ca980cf97b946d4e02367763ce08009bc79f119a`, base `origin/dev = 1c156e2229349f25b8e65ae8b1e7600b4cbe4464`).
+- **Frontend (`PawFlow-Web`):** nhánh `fix/fe-032-035-053-reconcile-cache-bigint-qa` (`PR #32`, cập nhật Cụm 11A trên nền `6751690b1dd85964efae686705f5bfdb7f8c7a33`, base `origin/dev = 1c156e2229349f25b8e65ae8b1e7600b4cbe4464`).
 - **Backend (`PawFlow-API`, chỉ đọc):** nhánh `dev` (`HEAD = 79696cf8db2a4622c7586e942eb3d3e3ce67d182`, `17` migrations, `31` controllers, `121` endpoints).
 - **Xác minh tự động:** Mọi bảng kiểm kê dưới đây được đối soát 1-1 tự động bằng [scripts/verify-traceability-docs.mjs](../scripts/verify-traceability-docs.mjs).
 
 ---
 
-## Phần 1 — Kiểm kê Màn hình, Boundaries & Route Guards (`34` `page.tsx` + `4` Boundaries, `5` Shells)
+## Phần 1 — Kiểm kê Màn hình, Boundaries & Route Guards (`37` `page.tsx` + `4` Boundaries, `5` Shells)
 
-### 1.1. Danh mục đầy đủ `34` tệp `page.tsx` (`32` màn hình live + `2` trang chuyển hướng)
+### 1.1. Danh mục đầy đủ `37` tệp `page.tsx` (`35` màn hình live + `2` trang chuyển hướng / điều phối)
 
 | STT | Tệp nguồn (`src/app/...`) | URL Route | Loại | Shell | Vai trò được phép (`routeAccess.ts`) | BFF / Public Operations chính | Trạng thái |
 | :-: | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| 1 | `src/app/page.tsx` | `/` | Redirect → `/dashboard` | Root | Authenticated (`omitNext: true`) | `POST /api/bff/session` | 100% Live |
+| 1 | `src/app/page.tsx` | `/` | Smart Dispatcher → `/discover`, `/dashboard`, `/staff/bookings`, `/admin` | Root | Public (`public-other`) + Authenticated (4 roles) | Kiểm tra cookie server-side; nếu có phiên gọi `POST /api/bff/session` rồi điều hướng theo vai trò | 100% Live |
 | 2 | `src/app/login/page.tsx` | `/login` | Screen | Auth (`AuthPageLayout`) | Public (Auth) | `POST /api/bff/session`, `POST /api/bff/auth/login` | 100% Live |
 | 3 | `src/app/register/page.tsx` | `/register` | Screen | Auth (`AuthPageLayout`) | Public (Auth) | `POST /api/bff/session`, `POST /api/bff/auth/register` | 100% Live |
 | 4 | `src/app/register/verify-email/page.tsx` | `/register/verify-email` | Screen | Auth (`AuthPageLayout`) | Public (Auth) | `POST /api/bff/auth/verify-email/resend` | 100% Live |
@@ -25,30 +25,33 @@
 | 8 | `src/app/security/page.tsx` | `/security` | Screen | Root (4-Role Security) | Any Authenticated (4 roles) | `GET/DELETE /api/bff/auth/sessions*`, `POST /api/bff/auth/change-password`, `POST /api/bff/auth/logout-all`, `GET/PATCH /api/bff/notification-preferences`, `GET/POST/DELETE /api/bff/push-devices*` | 100% Live |
 | 9 | `src/app/(customer)/(discovery)/discover/page.tsx` | `/discover` | Screen | Discovery Shell | Public + Authenticated | `GET /service-categories`, `GET /providers/public/search`, `GET /services/public/search`, `GET /api/bff/notifications/unread-count` *(khi CUSTOMER)* | 100% Live |
 | 10 | `src/app/(customer)/(discovery)/providers/[providerId]/page.tsx` | `/providers/[providerId]` | Screen | Discovery Shell | Public + Authenticated | `GET /providers/public/:id`, `GET /services/public/search`, `GET /services/public/:id`, `GET /availability/public/search`, `GET /availability/public/:id`, `GET /reviews/provider/:providerId`, `GET /api/bff/pets`, `POST /api/bff/bookings` | 100% Live |
-| 11 | `src/app/(customer)/(account-workspace)/account/page.tsx` | `/account` | Screen | Customer Shell | `CUSTOMER` | `GET/PATCH /api/bff/users/me`, `GET/PATCH /api/bff/notification-preferences`, `GET/POST/DELETE /api/bff/push-devices*` | 100% Live |
+| 11 | `src/app/(customer)/(account-workspace)/account/page.tsx` | `/account` | Screen | Customer Shell | `CUSTOMER` | `GET/PATCH /api/bff/users/me`, `POST /api/bff/providers` *(tự đăng ký mở cơ sở mới + đồng bộ phiên)*, `GET/PATCH /api/bff/notification-preferences`, `GET/POST/DELETE /api/bff/push-devices*` | 100% Live |
 | 12 | `src/app/(customer)/(account-workspace)/account/pets/page.tsx` | `/account/pets` | Screen | Customer Shell | `CUSTOMER` | `GET /api/bff/pet-types`, `GET/POST /api/bff/pets`, `GET/PATCH/DELETE /api/bff/pets/:id` | 100% Live |
-| 13 | `src/app/(customer)/(account-workspace)/bookings/page.tsx` | `/bookings` | Screen | Customer Shell | `CUSTOMER` | `GET /api/bff/bookings/mine`, `GET /api/bff/reviews/mine`, `GET /api/bff/complaints/mine` | 100% Live |
+| 13 | `src/app/(customer)/(account-workspace)/bookings/page.tsx` | `/bookings` | Screen | Customer Shell | `CUSTOMER` | `GET /api/bff/bookings/mine` | 100% Live |
 | 14 | `src/app/(customer)/(account-workspace)/bookings/[bookingId]/page.tsx` | `/bookings/[bookingId]` | Screen | Customer Shell | `CUSTOMER` | `GET /api/bff/bookings/mine/:id`, `POST /api/bff/bookings/mine/:id/cancel`, `POST /api/bff/bookings/:id/reviews`, `GET /api/bff/reviews/mine`, `POST /api/bff/bookings/:id/complaints`, `GET /api/bff/complaints/mine`, `GET /api/bff/complaints/mine/:id` | 100% Live |
 | 15 | `src/app/(customer)/(account-workspace)/notifications/page.tsx` | `/notifications` | Screen | Customer Shell | `CUSTOMER` | `GET /api/bff/notifications`, `GET /api/bff/notifications/unread-count`, `PATCH /api/bff/notifications/:id/read`, `PATCH /api/bff/notifications/read-all`, `GET/PATCH /api/bff/notification-preferences`, `GET/POST/DELETE /api/bff/push-devices*` | 100% Live |
 | 16 | `src/app/(customer)/(account-workspace)/notifications/[notificationId]/page.tsx` | `/notifications/[notificationId]` | Screen | Customer Shell | `CUSTOMER` | `GET /api/bff/notifications/:id`, `PATCH /api/bff/notifications/:id/read` | 100% Live |
 | 17 | `src/app/dashboard/page.tsx` | `/dashboard` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/dashboard/provider`, `GET /api/bff/providers/me`, `GET /api/bff/bookings/provider`, `GET /api/bff/notifications/unread-count` | 100% Live |
-| 18 | `src/app/dashboard/bookings/page.tsx` | `/dashboard/bookings` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/bookings/provider`, `GET /api/bff/bookings/provider/:id`, `POST /api/bff/bookings/provider/:id/{confirm,reject,complete,no-show}` | 100% Live |
+| 18 | `src/app/dashboard/bookings/page.tsx` | `/dashboard/bookings` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/bookings/provider`, `GET /api/bff/bookings/provider/:id`, `POST /api/bff/bookings/provider/:id/{confirm,reject,complete,no-show}`, `GET /api/bff/payments/provider`, `GET/PUT /api/bff/payments/provider/booking/:id` | 100% Live |
 | 19 | `src/app/dashboard/availability/page.tsx` | `/dashboard/availability` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/services/mine`, `GET/POST /api/bff/providers/working-hours`, `PATCH/DELETE /api/bff/providers/working-hours/:id`, `POST /api/bff/availability`, `GET /api/bff/availability/mine`, `GET/PATCH/DELETE /api/bff/availability/mine/:id` | 100% Live |
 | 20 | `src/app/dashboard/services/page.tsx` | `/dashboard/services` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /service-categories`, `POST /api/bff/services`, `GET /api/bff/services/mine`, `GET/PATCH/DELETE /api/bff/services/mine/:id` | 100% Live |
 | 21 | `src/app/dashboard/customers/page.tsx` | `/dashboard/customers` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/bookings/provider` *(tổng hợp khách hàng từ dữ liệu lịch hẹn live; xem ghi chú `T9`)* | 100% Live |
 | 22 | `src/app/dashboard/notifications/page.tsx` | `/dashboard/notifications` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/notifications`, `GET /api/bff/notifications/unread-count`, `PATCH /api/bff/notifications/:id/read`, `PATCH /api/bff/notifications/read-all`, `GET/PATCH /api/bff/notification-preferences`, `GET/POST/DELETE /api/bff/push-devices*` | 100% Live |
 | 23 | `src/app/dashboard/notifications/details/[id]/page.tsx` | `/dashboard/notifications/details/[id]` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/notifications/:id`, `PATCH /api/bff/notifications/:id/read` | 100% Live |
-| 24 | `src/app/dashboard/profile/page.tsx` | `/dashboard/profile` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET/PATCH /api/bff/providers/me`, `GET /api/bff/providers/working-hours` *(chỉnh sửa thông tin văn bản; xem `T8`)* | 100% Live |
+| 24 | `src/app/dashboard/profile/page.tsx` | `/dashboard/profile` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET/PATCH /api/bff/providers/me`, `GET /api/bff/providers/working-hours` *(chỉnh sửa thông tin văn bản + lối vào 1-click Quản lý nhân viên; xem `T8`)* | 100% Live |
 | 25 | `src/app/dashboard/reviews/page.tsx` | `/dashboard/reviews` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET /api/bff/providers/me/reviews`, `POST /api/bff/providers/me/reviews/:reviewId/response` | 100% Live |
-| 26 | `src/app/staff/page.tsx` | `/staff` | Redirect → `/staff/bookings` | Staff Shell | `PROVIDER_STAFF` | Chuyển hướng nội bộ tới `/staff/bookings` | 100% Live |
-| 27 | `src/app/staff/bookings/page.tsx` | `/staff/bookings` | Screen | Staff Shell | `PROVIDER_STAFF` | `GET /api/bff/bookings/provider`, `GET /api/bff/bookings/provider/:id`, `POST /api/bff/bookings/provider/:id/{confirm,reject,complete,no-show}` *(tuyệt đối không gọi `/providers/me`)* | 100% Live |
-| 28 | `src/app/admin/page.tsx` | `/admin` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/statistics`, `GET /api/bff/admin/activity-logs` | 100% Live |
-| 29 | `src/app/admin/providers/page.tsx` | `/admin/providers` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/providers`, `GET /api/bff/admin/providers/:id`, `PATCH /api/bff/admin/providers/:id/{approve,reject,suspend,reactivate}` | 100% Live |
-| 30 | `src/app/admin/users/page.tsx` | `/admin/users` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/users`, `GET /api/bff/admin/users/:id`, `PATCH /api/bff/admin/users/:id/{suspend,reactivate}` | 100% Live |
-| 31 | `src/app/admin/categories/page.tsx` | `/admin/categories` | Screen | Admin Shell | `ADMIN` | `GET/POST /api/bff/admin/service-categories`, `GET/PATCH /api/bff/admin/service-categories/:id`, `PATCH .../{activate,deactivate}`, `GET/POST /api/bff/admin/pet-types`, `GET/PATCH /api/bff/admin/pet-types/:id`, `PATCH .../{activate,deactivate}` | 100% Live |
-| 32 | `src/app/admin/reviews/page.tsx` | `/admin/reviews` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/reviews`, `GET /api/bff/admin/reviews/:id`, `PATCH /api/bff/admin/reviews/:id/{hide,restore}` | 100% Live |
-| 33 | `src/app/admin/complaints/page.tsx` | `/admin/complaints` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/complaints`, `GET /api/bff/admin/complaints/:id`, `PATCH /api/bff/admin/complaints/:id/{review,resolve,reject}` | 100% Live |
-| 34 | `src/app/admin/activity-logs/page.tsx` | `/admin/activity-logs` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/activity-logs`, `GET /api/bff/admin/activity-logs/:id` | 100% Live |
+| 26 | `src/app/dashboard/staff/page.tsx` | `/dashboard/staff` | Screen | Provider Shell | `PROVIDER_OWNER` | `GET/POST /api/bff/providers/staff`, `GET/PATCH/DELETE /api/bff/providers/staff/:id`, `GET /api/bff/providers/me` | 100% Live |
+| 27 | `src/app/staff/page.tsx` | `/staff` | Redirect → `/staff/bookings` | Staff Shell | `PROVIDER_STAFF` | Chuyển hướng nội bộ tới `/staff/bookings` | 100% Live |
+| 28 | `src/app/staff/bookings/page.tsx` | `/staff/bookings` | Screen | Staff Shell | `PROVIDER_STAFF` | `GET /api/bff/bookings/provider`, `GET /api/bff/bookings/provider/:id`, `POST /api/bff/bookings/provider/:id/{confirm,reject,complete,no-show}` *(tuyệt đối không gọi `/providers/me`)* | 100% Live |
+| 29 | `src/app/staff/services/page.tsx` | `/staff/services` | Screen | Staff Shell | `PROVIDER_STAFF` | `GET /api/bff/bookings/provider`, `GET /services/public/:id`, `GET /providers/public/:id`, `GET /services/public/search` *(chỉ-đọc 100%, tuyệt đối không gọi `/providers/me` hay `/services/mine`)* | 100% Live |
+| 30 | `src/app/staff/profile/page.tsx` | `/staff/profile` | Screen | Staff Shell | `PROVIDER_STAFF` | `GET/PATCH /api/bff/users/me`, `GET/DELETE /api/bff/auth/sessions*`, `POST /api/bff/auth/change-password`, `POST /api/bff/auth/logout-all`, `GET/PATCH /api/bff/notification-preferences`, `GET/POST/DELETE /api/bff/push-devices*` | 100% Live |
+| 31 | `src/app/admin/page.tsx` | `/admin` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/statistics`, `GET /api/bff/admin/providers?status=PENDING` | 100% Live |
+| 32 | `src/app/admin/providers/page.tsx` | `/admin/providers` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/providers`, `GET /api/bff/admin/providers/:id`, `PATCH /api/bff/admin/providers/:id/{approve,reject,suspend,reactivate}` | 100% Live |
+| 33 | `src/app/admin/users/page.tsx` | `/admin/users` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/users`, `GET /api/bff/admin/users/:id`, `PATCH /api/bff/admin/users/:id/{suspend,reactivate}` | 100% Live |
+| 34 | `src/app/admin/categories/page.tsx` | `/admin/categories` | Screen | Admin Shell | `ADMIN` | `GET/POST /api/bff/admin/service-categories`, `GET/PATCH /api/bff/admin/service-categories/:id`, `PATCH .../{activate,deactivate}`, `GET/POST /api/bff/admin/pet-types`, `GET/PATCH /api/bff/admin/pet-types/:id`, `PATCH .../{activate,deactivate}` | 100% Live |
+| 35 | `src/app/admin/reviews/page.tsx` | `/admin/reviews` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/reviews`, `GET /api/bff/admin/reviews/:id`, `PATCH /api/bff/admin/reviews/:id/{hide,restore}` | 100% Live |
+| 36 | `src/app/admin/complaints/page.tsx` | `/admin/complaints` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/complaints`, `GET /api/bff/admin/complaints/:id`, `PATCH /api/bff/admin/complaints/:id/{review,resolve,reject}` | 100% Live |
+| 37 | `src/app/admin/activity-logs/page.tsx` | `/admin/activity-logs` | Screen | Admin Shell | `ADMIN` | `GET /api/bff/admin/activity-logs`, `GET /api/bff/admin/activity-logs/:id` | 100% Live |
 
 ### 1.2. Danh mục đầy đủ `4` Error & Not-Found Boundaries
 
@@ -61,11 +64,11 @@
 
 ---
 
-## Phần 2 — Kiểm kê Tầng BFF & Server Operations (`98` Server Operations = `95` `/api/bff/*` + `3` `/api/recovery/auth/*`)
+## Phần 2 — Kiểm kê Tầng BFF & Server Operations (`107` Server Operations = `104` `/api/bff/*` + `3` `/api/recovery/auth/*`)
 
-Tất cả `95` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `src/lib/server/bff/handler.ts` (`Cache-Control: private, no-store, max-age=0`, `Vary: Cookie`, CSRF guard trên non-GET, `X-Request-ID` ↔ `X-Correlation-Id`); `3` thao tác khôi phục đi qua `src/app/api/recovery/auth/[operation]/route.ts` → `src/features/auth/recovery/recoveryProxy.ts`.
+Tất cả `104` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `src/lib/server/bff/handler.ts` (`Cache-Control: private, no-store, max-age=0`, `Vary: Cookie`, CSRF guard trên non-GET gồm `POST`, `PUT`, `PATCH`, `DELETE`, `X-Request-ID` ↔ `X-Correlation-Id`); `3` thao tác khôi phục đi qua `src/app/api/recovery/auth/[operation]/route.ts` → `src/features/auth/recovery/recoveryProxy.ts`.
 
-### 2.1. `95` Thao tác BFF (`/api/bff/*`)
+### 2.1. `104` Thao tác BFF (`/api/bff/*`)
 
 | STT | Method | Đường dẫn BFF | Upstream BE Endpoint | Chính sách RBAC / Data-Minimization / Error Mapping |
 | :-: | :-: | :-- | :-- | :-- |
@@ -164,14 +167,23 @@ Tất cả `95` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `
 | 93 | `GET` | `/api/bff/push-devices` | `GET /push-devices` | Authenticated (4 roles); `405` sai method; projection 7 khóa (không trả token/hash) |
 | 94 | `POST` | `/api/bff/push-devices` | `POST /push-devices` | Authenticated + CSRF; `registrationKind,registrationValue,platform`; bảo toàn `409 REGISTRATION_TRANSFERRED` |
 | 95 | `DELETE` | `/api/bff/push-devices/:id` | `DELETE /push-devices/:id` | Authenticated + CSRF + bodyless + `validBigIntId`; `204` |
+| 96 | `POST` | `/api/bff/providers` | `POST /providers` | `CUSTOMER` + CSRF; whitelist `businessName,address,phone,description`; `projectProvider` giữ `BIGINT` string; map `409 PROVIDER_ALREADY_EXISTS` |
+| 97 | `GET` | `/api/bff/providers/staff` | `GET /providers/staff` | `PROVIDER_OWNER`; `projectProviderStaff` 7 khóa giữ `BIGINT` string |
+| 98 | `POST` | `/api/bff/providers/staff` | `POST /providers/staff` | `PROVIDER_OWNER` + CSRF; strict `userId` (`validBigIntId`) + `position`; map `STAFF_*` |
+| 99 | `GET` | `/api/bff/providers/staff/:id` | `GET /providers/staff/:id` | `PROVIDER_OWNER` + `validBigIntId`; map `404 STAFF_NOT_FOUND` |
+| 100 | `PATCH` | `/api/bff/providers/staff/:id` | `PATCH /providers/staff/:id` | `PROVIDER_OWNER` + CSRF + `validBigIntId`; whitelist `position,status` |
+| 101 | `DELETE` | `/api/bff/providers/staff/:id` | `DELETE /providers/staff/:id` | `PROVIDER_OWNER` + CSRF + bodyless + `validBigIntId`; soft-deactivate `204` |
+| 102 | `GET` | `/api/bff/payments/provider` | `GET /payments/provider` | `PROVIDER_OWNER`; `projectPayment` giữ `BIGINT` (`id,bookingId,amount`) dạng string |
+| 103 | `GET` | `/api/bff/payments/provider/booking/:id` | `GET /payments/provider/booking/:id` | `PROVIDER_OWNER` + `validBigIntId`; map `404 PAYMENT_NOT_FOUND` |
+| 104 | `PUT` | `/api/bff/payments/provider/booking/:id` | `PUT /payments/provider/booking/:id` | `PROVIDER_OWNER` + CSRF (`PUT`) + `validBigIntId`; strict `paymentStatus,method`; map `409 PAYMENT_BOOKING_NOT_COMPLETED` & `PAYMENT_DUPLICATE` |
 
 ### 2.2. `3` Thao tác Recovery Proxy (`/api/recovery/auth/*`)
 
 | STT | Method | Đường dẫn Next.js | Upstream BE Endpoint | Chính sách bảo mật (`recoveryProxy.ts`) |
 | :-: | :-: | :-- | :-- | :-- |
-| 96 | `POST` | `/api/recovery/auth/forgot-password` | `POST /auth/forgot-password` | Public + CSRF + Turnstile; `email,turnstileToken`; phản hồi sanitize tránh dò tài khoản; `X-Correlation-Id` |
-| 97 | `POST` | `/api/recovery/auth/reset-password` | `POST /auth/reset-password` | Public + CSRF + Turnstile; `token,newPassword,turnstileToken`; `204`/`400`/`403`/`429` |
-| 98 | `POST` | `/api/recovery/auth/verify-email` | `POST /auth/verify-email` | Public + CSRF; `token`; phản hồi sanitize + `Cache-Control: no-store` |
+| 105 | `POST` | `/api/recovery/auth/forgot-password` | `POST /auth/forgot-password` | Public + CSRF + Turnstile; `email,turnstileToken`; phản hồi sanitize tránh dò tài khoản; `X-Correlation-Id` |
+| 106 | `POST` | `/api/recovery/auth/reset-password` | `POST /auth/reset-password` | Public + CSRF + Turnstile; `token,newPassword,turnstileToken`; `204`/`400`/`403`/`429` |
+| 107 | `POST` | `/api/recovery/auth/verify-email` | `POST /auth/verify-email` | Public + CSRF; `token`; phản hồi sanitize + `Cache-Control: no-store` |
 
 ---
 
@@ -181,19 +193,19 @@ Tất cả `95` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `
 
 | Nhóm tiêu thụ | Số lượng | Tỷ lệ | Chi tiết |
 | :-- | :-: | :-: | :-- |
-| **BFF Proxy (`/api/bff/*`)** | **94** | 77.7% | 95 BFF server ops trừ `POST /api/bff/session` (BFF-local) |
+| **BFF Proxy (`/api/bff/*`)** | **103** | 85.1% | 104 BFF server ops trừ `POST /api/bff/session` (BFF-local) |
 | **BFF Internal (`handler.ts`)** | **2** | 1.7% | `GET /auth/me`, `POST /auth/refresh` (gọi nội bộ trong `session`, `login`, `register`, `access()`, `logout`) |
 | **Recovery Proxy (`/api/recovery/auth/*`)** | **3** | 2.5% | `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/verify-email` |
-| **Browser-Direct Public (`public-catalog/api.ts`, `customer-booking/liveApi.ts`)** | **8** | 6.6% | `GET /service-categories`, `GET /providers/public/search`, `GET /providers/public/:id`, `GET /services/public/search`, `GET /services/public/:id`, `GET /availability/public/search`, `GET /availability/public/:id`, `GET /reviews/provider/:providerId` |
-| **Tổng BE Endpoints FE tiêu thụ live** | **107 / 121** | **88.4%** | Đã nối live và kiểm chứng trên PG16 + `PawFlow-API` |
-| **BE Endpoints chưa tiêu thụ trực tiếp trên UI** | **14 / 121** | **11.6%** | Công bố minh bạch toàn bộ bên dưới |
+| **Browser-Direct Public (`public-catalog/api.ts`, `customer-booking/liveApi.ts`, `staff-services/staffServicesLogic.ts`)** | **8** | 6.6% | `GET /service-categories`, `GET /providers/public/search`, `GET /providers/public/:id`, `GET /services/public/search`, `GET /services/public/:id`, `GET /availability/public/search`, `GET /availability/public/:id`, `GET /reviews/provider/:providerId` |
+| **Tổng BE Endpoints FE tiêu thụ live** | **116 / 121** | **95.9%** | Đã nối live và kiểm chứng trên PG16 + `PawFlow-API` |
+| **BE Endpoints chưa tiêu thụ trực tiếp trên UI** | **5 / 121** | **4.1%** | Công bố minh bạch toàn bộ bên dưới (chỉ còn 3 operational probes + 2 legacy non-paginated routes) |
 | **Tổng BE OpenAPI Endpoints (`31` controllers)** | **121** | **100.0%** | Khớp 100% mã nguồn `PawFlow-API @ 79696cf8` |
 
-> **Ghi chú đối soát với tài liệu cũ bên kho Backend (`PawFlow-API/docs/phase3/p3-be12-fe-be-traceability.md`):** Tài liệu `p3-be12-fe-be-traceability.md` bên kho `PawFlow-API` được sinh vào mốc cũ khi FE mới ở nhánh `dev @ b70d18b` (`FE-015`, chỉ có 2 lời gọi login/register chưa kiểm định). Kho `PawFlow-API` đang khóa chỉ đọc nên tài liệu bên BE chưa cập nhật lại; tài liệu `FE-018/FE-060` này là nguồn sự thật mới nhất phản ánh đúng `107/121 (88.4%)` tích hợp live trên `PR #32`.
+> **Ghi chú đối soát với tài liệu cũ bên kho Backend (`PawFlow-API/docs/phase3/p3-be12-fe-be-traceability.md`):** Tài liệu `p3-be12-fe-be-traceability.md` bên kho `PawFlow-API` được sinh vào mốc cũ khi FE mới ở nhánh `dev @ b70d18b` (`FE-015`, chỉ có 2 lời gọi login/register chưa kiểm định). Kho `PawFlow-API` đang khóa chỉ đọc nên tài liệu bên BE chưa cập nhật lại; tài liệu `FE-018/FE-060` này là nguồn sự thật mới nhất phản ánh đúng `116/121 (95.9%)` tích hợp live trên `PR #32` (sau Cụm 11A).
 
 ### 3.2. Danh mục tường minh `10` Endpoints tiêu thụ ngoài BFF Proxy (`2` BFF Internal + `8` Browser-Direct Public)
 
-*(Cùng với `94` BE endpoints tại §2.1 và `3` BE endpoints tại §2.2 tạo đủ `107/121` endpoints live.)*
+*(Cùng với `103` BE endpoints tại §2.1 và `3` BE endpoints tại §2.2 tạo đủ `116/121` endpoints live.)*
 
 | Nhóm | Method | BE Endpoint | Nơi tiêu thụ phía FE |
 | :-- | :-: | :-- | :-- |
@@ -201,14 +213,14 @@ Tất cả `95` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `
 | BFF Internal | `POST` | `/auth/refresh` | `src/lib/server/bff/handler.ts` (`access()`, `logout`) |
 | Browser-Direct Public | `GET` | `/service-categories` | `src/features/public-catalog/api.ts`, `src/features/provider-services/useProviderServices.ts` |
 | Browser-Direct Public | `GET` | `/providers/public/search` | `src/features/public-catalog/api.ts` (`/discover`) |
-| Browser-Direct Public | `GET` | `/providers/public/:id` | `src/features/public-catalog/api.ts` (`/providers/[providerId]`) |
-| Browser-Direct Public | `GET` | `/services/public/search` | `src/features/public-catalog/api.ts` (`/discover`, `/providers/[providerId]`) |
-| Browser-Direct Public | `GET` | `/services/public/:id` | `src/features/public-catalog/api.ts` (`/providers/[providerId]`) |
+| Browser-Direct Public | `GET` | `/providers/public/:id` | `src/features/public-catalog/api.ts` (`/providers/[providerId]`), `src/features/staff-services/staffServicesLogic.ts` (`/staff/services`) |
+| Browser-Direct Public | `GET` | `/services/public/search` | `src/features/public-catalog/api.ts` (`/discover`, `/providers/[providerId]`), `src/features/staff-services/staffServicesLogic.ts` (`/staff/services`) |
+| Browser-Direct Public | `GET` | `/services/public/:id` | `src/features/public-catalog/api.ts` (`/providers/[providerId]`), `src/features/staff-services/staffServicesLogic.ts` (`/staff/services`) |
 | Browser-Direct Public | `GET` | `/availability/public/search` | `src/features/public-catalog/api.ts` (`/providers/[providerId]`) |
 | Browser-Direct Public | `GET` | `/availability/public/:id` | `src/features/customer-booking/liveApi.ts` (xác thực slot thời gian thực trước khi đặt) |
 | Browser-Direct Public | `GET` | `/reviews/provider/:providerId` | `src/features/public-catalog/api.ts` (`/providers/[providerId]`, không gửi credential) |
 
-### 3.3. Công bố minh bạch toàn bộ `14/121` BE Endpoints chưa tiêu thụ trực tiếp trên UI
+### 3.3. Công bố minh bạch toàn bộ `5/121` BE Endpoints chưa tiêu thụ trực tiếp trên UI
 
 | STT | Method | BE Endpoint | Controller nguồn (`PawFlow-API`) | Phân loại | Lý do minh bạch |
 | :-: | :-: | :-- | :-- | :-- | :-- |
@@ -217,15 +229,6 @@ Tất cả `95` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `
 | 3 | `GET` | `/health/ready` | `src/health/health.controller.ts` | `FE-041` | Readiness probe kiểm tra DB + `17` migrations trước khi mở traffic (`FE-041` / `FE-059`). |
 | 4 | `GET` | `/services/public` | `src/services/public-services.controller.ts` | `date-exception` | Danh sách public không phân trang kế thừa; FE tiêu thụ phiên bản chuẩn có phân trang/lọc `GET /services/public/search` (`FE-029`/`FE-051`). |
 | 5 | `GET` | `/availability/public` | `src/availability/public-availability.controller.ts` | `date-exception` | Danh sách slot public không phân trang kế thừa; FE tiêu thụ `GET /availability/public/search` (kèm ngày `Asia/Ho_Chi_Minh`) và `GET /availability/public/:id`. |
-| 6 | `POST` | `/providers` | `src/providers/providers.controller.ts` | `T7-T9` / `Y2` | Tự đăng ký mở cơ sở mới (Provider self-onboarding); nằm ngoài bộ màn hình Figma khóa luận (hồ sơ cơ sở được quản trị/khởi tạo qua Admin/Seed). |
-| 7 | `POST` | `/providers/staff` | `src/providers/providers.controller.ts` | `BE P2-10` / `T7-T9` | Tạo nhân viên cơ sở; chưa có màn hình quản lý nhân viên trong Figma khóa luận (cùng nhóm làm rõ quyền Staff/Owner `BE P2-10`). |
-| 8 | `GET` | `/providers/staff` | `src/providers/providers.controller.ts` | `BE P2-10` / `T7-T9` | Danh sách nhân viên cơ sở; chưa có màn hình trong thiết kế Figma hiện hành. |
-| 9 | `GET` | `/providers/staff/:id` | `src/providers/providers.controller.ts` | `BE P2-10` / `T7-T9` | Chi tiết nhân viên cơ sở; nằm ngoài phạm vi màn hình Figma khóa luận. |
-| 10 | `PATCH` | `/providers/staff/:id` | `src/providers/providers.controller.ts` | `BE P2-10` / `T7-T9` | Cập nhật nhân viên cơ sở; nằm ngoài phạm vi màn hình Figma khóa luận. |
-| 11 | `DELETE` | `/providers/staff/:id` | `src/providers/providers.controller.ts` | `BE P2-10` / `T7-T9` | Vô hiệu hóa nhân viên cơ sở; nằm ngoài phạm vi màn hình Figma khóa luận. |
-| 12 | `PUT` | `/payments/provider/booking/:id` | `src/payments/payments.controller.ts` | `Y2` / `T7-T9` | Ghi nhận thanh toán ngoại tuyến của cơ sở; chưa có giao diện thanh toán trong Figma khóa luận (cùng danh mục phạm vi tương lai `T7–T9` & giới hạn BE `Y2`). |
-| 13 | `GET` | `/payments/provider` | `src/payments/payments.controller.ts` | `Y2` / `T7-T9` | Danh sách thanh toán của cơ sở; chưa có màn hình thanh toán trong phạm vi khóa luận. |
-| 14 | `GET` | `/payments/provider/booking/:id` | `src/payments/payments.controller.ts` | `Y2` / `T7-T9` | Chi tiết thanh toán theo lịch hẹn; chưa có màn hình thanh toán trong phạm vi khóa luận. |
 
 *(Ghi chú bổ sung về `T7–T9` và `Y2` đã thống nhất giữa FE & BE: `T7` `upcomingBooking` không có reminder job phía BE; `T8` tải ảnh logo/cover hồ sơ cơ sở chưa có upload endpoint phía BE; `T9` màn hình `/dashboard/customers` được FE tổng hợp live từ `GET /bookings/provider`; `Y2` mốc cắt ngày báo cáo trong `PawFlow-API/src/dashboard/dashboard.service.ts` dùng UTC `00:00Z` thay vì `+07:00` và được ghi nhận minh bạch do BE đang khóa.)*
 
@@ -233,7 +236,7 @@ Tất cả `95` thao tác BFF đi qua `src/app/api/bff/[...path]/route.ts` → `
 
 ## Phần 4 — Ma trận Truy vết Đầu–Cuối `FE-001 → FE-060` (Feature → BE Dependency → Test Evidence → PR & Trạng thái)
 
-Tổng nền kiểm thử tự động hiện tại trên `PR #32`: **`605/605` unit tests PASS** (`Gate 1: 200`, `Gate 2: 106`, `Gate 3: 128`, `Gate 4: 59`, `Gate 5: 112`), **`Gate 2b` PG16 shared-store PASS**, **`scripts/e2e-4roles-smoke.mjs` (`S01..S09`) PASS**, **`scripts/verify-traceability-docs.mjs` PASS**.
+Tổng nền kiểm thử tự động hiện tại trên `PR #32`: **`623/623` unit tests PASS** (`Gate 1: 204`, `Gate 2: 111`, `Gate 3: 136`, `Gate 4: 59`, `Gate 5: 113`), **`Gate 2b` PG16 shared-store PASS**, **`scripts/e2e-4roles-smoke.mjs` (`S01..S09`) PASS**, **`scripts/verify-traceability-docs.mjs` PASS**.
 
 | ID | Phase | Hạng mục FE | Phụ thuộc BE | Test Suites & Kiểm chứng | Tài liệu Bằng chứng (`docs/`) | PR / Trạng thái & Phần chờ |
 | :-: | :-: | :-- | :-- | :-- | :-- | :-- |
@@ -268,8 +271,8 @@ Tổng nền kiểm thử tự động hiện tại trên `PR #32`: **`605/605` 
 | `FE-029` | P2 | Search API integration + query UX | P2 Public Search | Gate 5 (`test-search.mjs`), E2E `S01` | [docs/FE-029-051-search-step3.md](FE-029-051-search-step3.md) | Merged (`dev`) — Hoàn tất |
 | `FE-030` | P2 | Booking & availability API + conflict UX | P2 Bookings & Concurrency | Gate 4 (`test-booking.mjs`), E2E `S03` | [docs/FE-030-052-booking-step3.md](FE-030-052-booking-step3.md) | Merged (`dev`) — Hoàn tất |
 | `FE-031` | P2 | Profile & Pet API integration + ownership | P2 Users & Pets | Gate 2, E2E `S02` | [docs/FE-028-031-046-047-account-session-step3.md](FE-028-031-046-047-account-session-step3.md) | Merged (`dev`) — Hoàn tất |
-| `FE-032` | P2 | Provider dashboard live APIs + mutations | P2 Provider APIs | Gate 3 (`128` tests), E2E `S04` | [docs/FE-032-provider-step3.md](FE-032-provider-step3.md) · [docs/FE-032-035-053-reconcile-cache-bigint-qa.md](FE-032-035-053-reconcile-cache-bigint-qa.md) | `PR #26`, `PR #29`, `PR #32` — Hoàn tất (`Y2` ghi nhận minh bạch) |
-| `FE-033` | P2 | Staff/Admin live dashboards + RBAC/account-state | P2 Staff/Admin APIs (`BE P2-10`) | Gate 1 (`200` tests), E2E `S05`/`S08` | [docs/FE-033-053-sp01-sp02-uncertain-recovery-qa.md](FE-033-053-sp01-sp02-uncertain-recovery-qa.md) | `PR #27`, `PR #29`, `PR #32` — Core xong; chờ chốt biên giờ/lý do Staff/Owner (`BE P2-10`) |
+| `FE-032` | P2 | Provider dashboard live APIs + mutations | P2 Provider APIs | Gate 3 (`136` tests), E2E `S04` | [docs/FE-032-provider-step3.md](FE-032-provider-step3.md) · [docs/FE-032-035-053-reconcile-cache-bigint-qa.md](FE-032-035-053-reconcile-cache-bigint-qa.md) | `PR #26`, `PR #29`, `PR #32` — Hoàn tất (`Y2` ghi nhận minh bạch) |
+| `FE-033` | P2 | Staff/Admin live dashboards + RBAC/account-state | P2 Staff/Admin APIs (`BE P2-10`) | Gate 1 (`204` tests), E2E `S05`/`S08` | [docs/FE-033-053-sp01-sp02-uncertain-recovery-qa.md](FE-033-053-sp01-sp02-uncertain-recovery-qa.md) | `PR #27`, `PR #29`, `PR #32` — Core xong; chờ chốt biên giờ/lý do Staff/Owner (`BE P2-10`) |
 | `FE-034` | P3 | Live Notification Inbox + Reviews & Complaints | P3-BE04, P3-BE08 | Gate 1, 2b, 3, 4, 5, E2E `S06`/`S07`/`S08` | [docs/FE-034-054-live-notifications-preferences-qa.md](FE-034-054-live-notifications-preferences-qa.md) · [docs/FE-034-live-reviews-complaints-qa.md](FE-034-live-reviews-complaints-qa.md) | `PR #32` (Cụm 7A + 7B) — Hoàn tất 100% |
 | `FE-035` | P2 | Contract/integration QA (auth, booking, search, dashboards) | P2 Full API (`BE P2-10`) | Gate 1–8 + Gate 2b, E2E `S01..S09` | [docs/FE-035-053-runtime-qa-handover.md](FE-035-053-runtime-qa-handover.md) · [docs/FE-032-035-053-reconcile-cache-bigint-qa.md](FE-032-035-053-reconcile-cache-bigint-qa.md) | `PR #28`, `PR #32` — Xong cục bộ; biên `BE P2-10` chờ BE |
 | `FE-036` | P3 | Automated 4-role E2E + negative RBAC | P1–P3 Full BE (`121` routes) | `scripts/e2e-4roles-smoke.mjs` (`S01..S09`) | `PR #32` (Cụm 10 — script + gói QA PG16 cô lập) | `PR #32` (Cụm 10) — Hoàn tất cục bộ trên PG16 |
@@ -296,8 +299,8 @@ Tổng nền kiểm thử tự động hiện tại trên `PR #32`: **`605/605` 
 | `FE-057` | P2 | Unified API error taxonomy `400..5xx` & Boundaries | P2/P3 Error Contract | Gate 5 (`errorTaxonomy.test.ts`), Gate 2b | [docs/FE-040-055-057-058-hardening-observability-qa.md](FE-040-055-057-058-hardening-observability-qa.md) | `PR #32` (Cụm 9A) — Hoàn tất |
 | `FE-058` | P3 | Safe error reporting, PII redaction & Correlation-ID | P3-BE09 Audit & Tracing | Gate 5, E2E `S08` (PG16 `admin_activity_logs`) | [docs/FE-040-055-057-058-hardening-observability-qa.md](FE-040-055-057-058-hardening-observability-qa.md) | `PR #32` (Cụm 9A) — Hoàn tất |
 | `FE-059` | P4 | Operations Runbook: deploy, rollback, rotation, SW | P3-BE12 Runbooks | Kiểm toán cục bộ + đối chiếu `bff-db.mjs` | [docs/FE-059-operations-runbook.md](FE-059-operations-runbook.md) | `PR #32` (Cụm 6 + 8B) — Tài liệu xong; chờ diễn tập Staging thật (`FE-041`) |
-| `FE-060` | P4 | Final FE feature → BE dependency → test traceability | P3-BE12 Freeze (`121` routes) | `scripts/verify-traceability-docs.mjs` + `605/605` unit + E2E `S01..S09` | [docs/FE-018-060-screen-contract-traceability-matrix.md](FE-018-060-screen-contract-traceability-matrix.md) | `PR #32` (Cụm 10) — Hoàn tất mức cục bộ & sẵn sàng nghiệm thu Staging (`FE-041`) |
+| `FE-060` | P4 | Final FE feature → BE dependency → test traceability | P3-BE12 Freeze (`121` routes) | `scripts/verify-traceability-docs.mjs` + `623/623` unit + E2E `S01..S09` | [docs/FE-018-060-screen-contract-traceability-matrix.md](FE-018-060-screen-contract-traceability-matrix.md) | `PR #32` (Cụm 10 + 11A) — Hoàn tất mức cục bộ & sẵn sàng nghiệm thu Staging (`FE-041`) |
 
 ### Tóm tắt Ranh giới Mở còn lại (Minh bạch 100%)
-1. **Chờ chốt đồng bộ phía Backend (`BE P2-10` — `FE-033`, `FE-035`, `FE-053`):** quy tắc biên giờ & lý do bắt buộc giữa Staff/Owner khi thao tác booking và các endpoint quản lý nhân viên (`/providers/staff*`) chưa nằm trong Figma khóa luận.
+1. **Chờ chốt đồng bộ phía Backend (`BE P2-10` — `FE-033`, `FE-035`, `FE-053`):** quy tắc biên giờ & lý do bắt buộc giữa Staff/Owner khi thao tác booking (toàn bộ 5 endpoint quản lý nhân viên `/providers/staff*`, 3 endpoint thanh toán mô phỏng `/payments/provider*` và tự đăng ký mở cơ sở `POST /providers` đã hoàn tất tích hợp live tại Cụm 11A trên `PR #32`).
 2. **Chờ hạ tầng Staging / Cloud thật (`FE-028`, `FE-041..FE-043`, `FE-045`, `FE-047..FE-050`, `FE-056`, `FE-059`):** triển khai TLS edge + Cloudflare WAF, widget/secret Turnstile thật trên hostname triển khai, dự án Firebase FCM thật (`PUSH_DELIVERY_MODE=firebase`), diễn tập rollback/backup-restore thực tế trên Staging, và cắt version tag Production.

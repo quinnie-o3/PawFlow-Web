@@ -45,6 +45,64 @@ export const PROVIDER_BOOKING_STATUSES = [
 ] as const;
 export type ProviderBookingStatus = (typeof PROVIDER_BOOKING_STATUSES)[number];
 
+export const PROVIDER_PAYMENT_STATUSES = ["UNPAID", "PAID", "FAILED"] as const;
+export type ProviderPaymentStatus = (typeof PROVIDER_PAYMENT_STATUSES)[number];
+
+export const PROVIDER_PAYMENT_METHODS = [
+  "CASH",
+  "QR",
+  "BANK_TRANSFER",
+  "OTHER",
+] as const;
+export type ProviderPaymentMethod = (typeof PROVIDER_PAYMENT_METHODS)[number];
+
+export const PROVIDER_STAFF_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type ProviderStaffStatus = (typeof PROVIDER_STAFF_STATUSES)[number];
+
+export type ProviderPayment = Readonly<{
+  id: string;
+  bookingId: string;
+  /** NUMERIC(12,2) serialized as a string. */
+  amount: string;
+  method: ProviderPaymentMethod | null;
+  paymentStatus: ProviderPaymentStatus;
+  paidAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type UpsertProviderPaymentInput = Readonly<{
+  paymentStatus: ProviderPaymentStatus;
+  method?: ProviderPaymentMethod | null;
+}>;
+
+export type CreateProviderProfileInput = Readonly<{
+  businessName: string;
+  address: string;
+  phone?: string;
+  description?: string;
+}>;
+
+export type ProviderStaffMember = Readonly<{
+  id: string;
+  providerId: string;
+  userId: string;
+  position: string | null;
+  status: ProviderStaffStatus;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type CreateProviderStaffInput = Readonly<{
+  userId: string;
+  position?: string | null;
+}>;
+
+export type UpdateProviderStaffInput = Readonly<{
+  position?: string | null;
+  status?: ProviderStaffStatus;
+}>;
+
 export const DSS_ALERT_CODES = [
   "PEAK_HOUR_DEMAND",
   "HIGH_SERVICE_CANCELLATION",
@@ -464,6 +522,7 @@ export type CreateProviderReviewResponseInput = Readonly<{
 }>;
 
 export type ProviderWorkspaceOperation =
+  | "create-profile"
   | "get-profile"
   | "update-profile"
   | "list-working-hours"
@@ -487,6 +546,14 @@ export type ProviderWorkspaceOperation =
   | "reject-booking"
   | "complete-booking"
   | "no-show-booking"
+  | "list-payments"
+  | "get-payment"
+  | "upsert-payment"
+  | "list-staff"
+  | "get-staff"
+  | "add-staff"
+  | "update-staff"
+  | "deactivate-staff"
   | "get-dashboard"
   | "list-reviews"
   | "respond-review";
@@ -551,6 +618,18 @@ export type ProviderApiErrorCode =
   | "REVIEW_NOT_FOUND"
   | "REVIEW_HIDDEN"
   | "REVIEW_ALREADY_RESPONDED"
+  | "PAYMENT_NOT_FOUND"
+  | "PAYMENT_BOOKING_NOT_COMPLETED"
+  | "PAYMENT_DUPLICATE"
+  | "PROVIDER_ALREADY_EXISTS"
+  | "STAFF_NOT_FOUND"
+  | "STAFF_USER_NOT_FOUND"
+  | "USER_NOT_FOUND"
+  | "STAFF_OWNER_SELF_FORBIDDEN"
+  | "STAFF_USER_INACTIVE"
+  | "STAFF_USER_NOT_CUSTOMER"
+  | "STAFF_ALREADY_ASSIGNED"
+  | "STAFF_ROLE_INCOMPATIBLE"
   | "RESOURCE_NOT_FOUND"
   | "CONFLICT"
   | "RATE_LIMITED"
@@ -615,6 +694,9 @@ const APPROVAL_STATUS_SET = new Set<string>(PROVIDER_APPROVAL_STATUSES);
 const SERVICE_STATUS_SET = new Set<string>(PROVIDER_SERVICE_STATUSES);
 const SLOT_STATUS_SET = new Set<string>(PROVIDER_SLOT_STATUSES);
 const BOOKING_STATUS_SET = new Set<string>(PROVIDER_BOOKING_STATUSES);
+const PAYMENT_STATUS_SET = new Set<string>(PROVIDER_PAYMENT_STATUSES);
+const PAYMENT_METHOD_SET = new Set<string>(PROVIDER_PAYMENT_METHODS);
+const STAFF_STATUS_SET = new Set<string>(PROVIDER_STAFF_STATUSES);
 const ALERT_SEVERITY_SET = new Set<string>(DSS_ALERT_SEVERITIES);
 const REVIEW_VISIBILITY_SET = new Set<string>(
   PROVIDER_REVIEW_VISIBILITY_FILTERS,
@@ -682,6 +764,18 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
   "REVIEW_NOT_FOUND",
   "REVIEW_HIDDEN",
   "REVIEW_ALREADY_RESPONDED",
+  "PAYMENT_NOT_FOUND",
+  "PAYMENT_BOOKING_NOT_COMPLETED",
+  "PAYMENT_DUPLICATE",
+  "PROVIDER_ALREADY_EXISTS",
+  "STAFF_NOT_FOUND",
+  "STAFF_USER_NOT_FOUND",
+  "USER_NOT_FOUND",
+  "STAFF_OWNER_SELF_FORBIDDEN",
+  "STAFF_USER_INACTIVE",
+  "STAFF_USER_NOT_CUSTOMER",
+  "STAFF_ALREADY_ASSIGNED",
+  "STAFF_ROLE_INCOMPATIBLE",
   "RESOURCE_NOT_FOUND",
   "CONFLICT",
   "RATE_LIMITED",
@@ -694,6 +788,7 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
 ]);
 
 const MUTATION_OPERATIONS = new Set<ProviderWorkspaceOperation>([
+  "create-profile",
   "update-profile",
   "create-working-hour",
   "update-working-hour",
@@ -708,6 +803,10 @@ const MUTATION_OPERATIONS = new Set<ProviderWorkspaceOperation>([
   "reject-booking",
   "complete-booking",
   "no-show-booking",
+  "upsert-payment",
+  "add-staff",
+  "update-staff",
+  "deactivate-staff",
   "respond-review",
 ]);
 
@@ -1627,6 +1726,78 @@ export function decodeProviderReviewPage(
   };
 }
 
+export function decodeProviderPayment(
+  value: unknown,
+  expectedBookingId?: string,
+): ProviderPayment {
+  const o = asObject(value);
+  const id = asId(o.id);
+  const bookingId = asId(o.bookingId);
+  if (expectedBookingId !== undefined && bookingId !== expectedBookingId) {
+    throw invalidResponse();
+  }
+  const amount = asPrice(o.amount);
+  const paymentStatusStr = asString(o.paymentStatus);
+  if (!PAYMENT_STATUS_SET.has(paymentStatusStr)) throw invalidResponse();
+  let method: ProviderPaymentMethod | null = null;
+  if (o.method !== null) {
+    const methodStr = asString(o.method);
+    if (!PAYMENT_METHOD_SET.has(methodStr)) throw invalidResponse();
+    method = methodStr as ProviderPaymentMethod;
+  }
+  const paidAt = o.paidAt === null ? null : asIsoTimestamp(o.paidAt);
+  return {
+    id,
+    bookingId,
+    amount,
+    method,
+    paymentStatus: paymentStatusStr as ProviderPaymentStatus,
+    paidAt,
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeProviderPayments(value: unknown): ProviderPayment[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeProviderPayment(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
+export function decodeProviderStaffMember(
+  value: unknown,
+  expectedId?: string,
+): ProviderStaffMember {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) {
+    throw invalidResponse();
+  }
+  const statusStr = asString(o.status);
+  if (!STAFF_STATUS_SET.has(statusStr)) throw invalidResponse();
+  return {
+    id,
+    providerId: asId(o.providerId),
+    userId: asId(o.userId),
+    position: asNullableString(o.position),
+    status: statusStr as ProviderStaffStatus,
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeProviderStaffList(value: unknown): ProviderStaffMember[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeProviderStaffMember(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
 function isMutationOperation(operation: ProviderWorkspaceOperation): boolean {
   return MUTATION_OPERATIONS.has(operation);
 }
@@ -1708,6 +1879,8 @@ function errorInfoFromCode(
     case "SERVICE_INACTIVE":
     case "SLOT_IN_PAST":
     case "SLOT_STARTED":
+    case "STAFF_OWNER_SELF_FORBIDDEN":
+    case "STAFF_USER_INACTIVE":
       return {
         code,
         category: "validation",
@@ -1723,6 +1896,10 @@ function errorInfoFromCode(
     case "SLOT_NOT_FOUND":
     case "BOOKING_NOT_FOUND":
     case "REVIEW_NOT_FOUND":
+    case "PAYMENT_NOT_FOUND":
+    case "STAFF_NOT_FOUND":
+    case "STAFF_USER_NOT_FOUND":
+    case "USER_NOT_FOUND":
     case "RESOURCE_NOT_FOUND":
       return {
         code,
@@ -1747,6 +1924,12 @@ function errorInfoFromCode(
     case "NO_SHOW_TIME":
     case "REVIEW_HIDDEN":
     case "REVIEW_ALREADY_RESPONDED":
+    case "PAYMENT_BOOKING_NOT_COMPLETED":
+    case "PAYMENT_DUPLICATE":
+    case "PROVIDER_ALREADY_EXISTS":
+    case "STAFF_USER_NOT_CUSTOMER":
+    case "STAFF_ALREADY_ASSIGNED":
+    case "STAFF_ROLE_INCOMPATIBLE":
     case "CONFLICT":
       return {
         code,
@@ -1808,6 +1991,19 @@ function defaultNotFoundCode(
     case "complete-booking":
     case "no-show-booking":
       return "BOOKING_NOT_FOUND";
+    case "list-payments":
+    case "list-staff":
+      return "PROVIDER_PROFILE_NOT_FOUND";
+    case "get-payment":
+      return "PAYMENT_NOT_FOUND";
+    case "upsert-payment":
+      return "BOOKING_NOT_FOUND";
+    case "get-staff":
+    case "update-staff":
+    case "deactivate-staff":
+      return "STAFF_NOT_FOUND";
+    case "add-staff":
+      return "USER_NOT_FOUND";
     default:
       return "RESOURCE_NOT_FOUND";
   }
@@ -2028,7 +2224,7 @@ export function createProviderWorkspaceApi(
   async function runMutation<T>(
     operation: ProviderWorkspaceOperation,
     path: string,
-    method: "POST" | "PATCH" | "DELETE",
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
     body: Record<string, unknown>,
     decode: (raw: unknown) => T,
     invalidations: readonly QueryKey[],
@@ -2831,7 +3027,235 @@ export function createProviderWorkspaceApi(
     );
   }
 
+  async function createProviderProfile(
+    input: CreateProviderProfileInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderProfile> {
+    throwIfCancelled(options.signal);
+    if (
+      typeof input.businessName !== "string" ||
+      typeof input.address !== "string"
+    ) {
+      throw invalidInputError("create-profile");
+    }
+    const businessName = input.businessName.trim();
+    const address = input.address.trim();
+    if (businessName.length < 2 || businessName.length > 200 || address.length < 5) {
+      throw invalidInputError("create-profile");
+    }
+    const body: Record<string, unknown> = { businessName, address };
+    if (input.phone !== undefined) {
+      if (typeof input.phone !== "string") {
+        throw invalidInputError("create-profile");
+      }
+      const phone = input.phone.trim();
+      if (phone.length > 20) {
+        throw invalidInputError("create-profile");
+      }
+      if (phone !== "") {
+        body.phone = phone;
+      }
+    }
+    if (input.description !== undefined) {
+      if (typeof input.description !== "string") {
+        throw invalidInputError("create-profile");
+      }
+      const description = input.description.trim();
+      if (description !== "") {
+        body.description = description;
+      }
+    }
+    return runMutation(
+      "create-profile",
+      "/providers",
+      "POST",
+      body,
+      decodeProviderProfile,
+      [queryKeys.provider.all()],
+      options.signal,
+    );
+  }
+
+  function listProviderPayments(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderPayment[]> {
+    return runQuery(
+      "list-payments",
+      queryKeys.provider.payments(),
+      "/payments/provider",
+      decodeProviderPayments,
+      options.signal,
+    );
+  }
+
+  async function getProviderPaymentByBookingId(
+    bookingId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderPayment> {
+    throwIfCancelled(options.signal);
+    if (!validId(bookingId)) {
+      throw invalidInputError("get-payment");
+    }
+    return runQuery(
+      "get-payment",
+      queryKeys.provider.paymentByBooking(bookingId),
+      `/payments/provider/booking/${bookingId}`,
+      (raw) => decodeProviderPayment(raw, bookingId),
+      options.signal,
+    );
+  }
+
+  async function upsertProviderPayment(
+    bookingId: string,
+    input: UpsertProviderPaymentInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderPayment> {
+    throwIfCancelled(options.signal);
+    if (!validId(bookingId) || !PAYMENT_STATUS_SET.has(input.paymentStatus)) {
+      throw invalidInputError("upsert-payment");
+    }
+    const body: Record<string, unknown> = {
+      paymentStatus: input.paymentStatus,
+    };
+    if (input.method !== undefined) {
+      if (
+        input.method !== null &&
+        !PAYMENT_METHOD_SET.has(input.method)
+      ) {
+        throw invalidInputError("upsert-payment");
+      }
+      body.method = input.method;
+    }
+    return runMutation(
+      "upsert-payment",
+      `/payments/provider/booking/${bookingId}`,
+      "PUT",
+      body,
+      (raw) => decodeProviderPayment(raw, bookingId),
+      [
+        queryKeys.provider.payments(),
+        queryKeys.provider.paymentByBooking(bookingId),
+        queryKeys.provider.bookings(),
+        queryKeys.provider.dashboardAll(),
+      ],
+      options.signal,
+    );
+  }
+
+  function listProviderStaff(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember[]> {
+    return runQuery(
+      "list-staff",
+      queryKeys.provider.staff(),
+      "/providers/staff",
+      decodeProviderStaffList,
+      options.signal,
+    );
+  }
+
+  async function getProviderStaffById(
+    staffId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember> {
+    throwIfCancelled(options.signal);
+    if (!validId(staffId)) {
+      throw invalidInputError("get-staff");
+    }
+    return runQuery(
+      "get-staff",
+      queryKeys.provider.staffDetail(staffId),
+      `/providers/staff/${staffId}`,
+      (raw) => decodeProviderStaffMember(raw, staffId),
+      options.signal,
+    );
+  }
+
+  async function addProviderStaff(
+    input: CreateProviderStaffInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember> {
+    throwIfCancelled(options.signal);
+    if (!validId(input.userId) || !isValidNullableStringOptional(input.position)) {
+      throw invalidInputError("add-staff");
+    }
+    const body: Record<string, unknown> = { userId: input.userId };
+    if (input.position !== undefined) {
+      const normalized = normalizeOptionalText(input.position);
+      if (normalized !== null && normalized.length > 100) {
+        throw invalidInputError("add-staff");
+      }
+      body.position = normalized;
+    }
+    return runMutation(
+      "add-staff",
+      "/providers/staff",
+      "POST",
+      body,
+      (raw) => decodeProviderStaffMember(raw),
+      [queryKeys.provider.staff()],
+      options.signal,
+    );
+  }
+
+  async function updateProviderStaff(
+    staffId: string,
+    input: UpdateProviderStaffInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember> {
+    throwIfCancelled(options.signal);
+    if (!validId(staffId)) {
+      throw invalidInputError("update-staff");
+    }
+    const body: Record<string, unknown> = {};
+    if (input.position !== undefined) {
+      if (!isValidNullableStringOptional(input.position)) {
+        throw invalidInputError("update-staff");
+      }
+      const normalized = normalizeOptionalText(input.position);
+      if (normalized !== null && normalized.length > 100) {
+        throw invalidInputError("update-staff");
+      }
+      body.position = normalized;
+    }
+    if (input.status !== undefined) {
+      if (!STAFF_STATUS_SET.has(input.status)) {
+        throw invalidInputError("update-staff");
+      }
+      body.status = input.status;
+    }
+    return runMutation(
+      "update-staff",
+      `/providers/staff/${staffId}`,
+      "PATCH",
+      body,
+      (raw) => decodeProviderStaffMember(raw, staffId),
+      [queryKeys.provider.staff(), queryKeys.provider.staffDetail(staffId)],
+      options.signal,
+    );
+  }
+
+  async function deactivateProviderStaff(
+    staffId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    throwIfCancelled(options.signal);
+    if (!validId(staffId)) {
+      throw invalidInputError("deactivate-staff");
+    }
+    await runMutation(
+      "deactivate-staff",
+      `/providers/staff/${staffId}`,
+      "DELETE",
+      {},
+      decodeNoContent,
+      [queryKeys.provider.staff(), queryKeys.provider.staffDetail(staffId)],
+      options.signal,
+    );
+  }
+
   return {
+    createProviderProfile,
     getProviderProfile,
     updateProviderProfile,
     listWorkingHours,
@@ -2855,6 +3279,14 @@ export function createProviderWorkspaceApi(
     rejectProviderBooking,
     completeProviderBooking,
     noShowProviderBooking,
+    listProviderPayments,
+    getProviderPaymentByBookingId,
+    upsertProviderPayment,
+    listProviderStaff,
+    getProviderStaffById,
+    addProviderStaff,
+    updateProviderStaff,
+    deactivateProviderStaff,
     getProviderDashboard,
     listProviderReviews,
     respondToProviderReview,
@@ -2863,6 +3295,7 @@ export function createProviderWorkspaceApi(
 
 const defaultApi = createProviderWorkspaceApi();
 
+export const createProviderProfile = defaultApi.createProviderProfile;
 export const getProviderProfile = defaultApi.getProviderProfile;
 export const updateProviderProfile = defaultApi.updateProviderProfile;
 export const listWorkingHours = defaultApi.listWorkingHours;
@@ -2888,6 +3321,15 @@ export const confirmProviderBooking = defaultApi.confirmProviderBooking;
 export const rejectProviderBooking = defaultApi.rejectProviderBooking;
 export const completeProviderBooking = defaultApi.completeProviderBooking;
 export const noShowProviderBooking = defaultApi.noShowProviderBooking;
+export const listProviderPayments = defaultApi.listProviderPayments;
+export const getProviderPaymentByBookingId =
+  defaultApi.getProviderPaymentByBookingId;
+export const upsertProviderPayment = defaultApi.upsertProviderPayment;
+export const listProviderStaff = defaultApi.listProviderStaff;
+export const getProviderStaffById = defaultApi.getProviderStaffById;
+export const addProviderStaff = defaultApi.addProviderStaff;
+export const updateProviderStaff = defaultApi.updateProviderStaff;
+export const deactivateProviderStaff = defaultApi.deactivateProviderStaff;
 export const getProviderDashboard = defaultApi.getProviderDashboard;
 export const listProviderReviews = defaultApi.listProviderReviews;
 export const respondToProviderReview = defaultApi.respondToProviderReview;

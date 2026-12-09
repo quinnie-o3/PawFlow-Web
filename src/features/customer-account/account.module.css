@@ -27,6 +27,18 @@
 .fieldError { margin: 0; font-size: 12px; line-height: 18px; color: #a92d3b; }
 .address { min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font-size: 13px; line-height: 22px; }
 .saveError { margin: 0; padding: 12px; border: 1px solid #efd0d4; border-radius: 6px; background: #fff3f4; color: #922335; font-size: 13px; line-height: 20px; }
+.onboardingCard { margin-top: 24px; padding: 20px; border: 1px solid #dfd3f2; border-radius: 14px; background: linear-gradient(180deg, #fbf7ff 0%, #ffffff 100%); display: flex; flex-direction: column; gap: 14px; }
+.onboardingHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.onboardingBadge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: #efe1ff; color: #410075; font-size: 11px; font-weight: 700; margin-bottom: 8px; }
+.onboardingCard h2 { margin: 0 0 6px; font-size: 18px; line-height: 26px; font-weight: 700; color: var(--accent-hover); }
+.onboardingDescription { margin: 0; max-width: 66ch; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
+.onboardingHeader button { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.onboardingSteps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
+.textarea { width: 100%; min-width: 0; min-height: 88px; padding: 10px 12px; border: 1px solid var(--customer-border); border-radius: 6px; color: var(--text-primary); background: var(--surface); font-size: 13px; line-height: 20px; resize: vertical; }
+.textarea:disabled { opacity: .7; }
+.uncertainBox { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid #e6c688; border-radius: 8px; background: #fff9eb; color: #704300; font-size: 13px; line-height: 20px; }
+.uncertainHeader { display: flex; align-items: center; gap: 8px; }
+.reconcileNote { margin: 0; padding: 10px 12px; border: 1px solid #d5c7eb; border-radius: 6px; background: #f8f3ff; color: #410075; font-size: 13px; line-height: 20px; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 6px; }
 .pending { min-height: 20px; margin: 10px 0 0; color: var(--accent-hover); font-size: 12px; line-height: 20px; }
 .spinner { animation: spin 1s linear infinite; }

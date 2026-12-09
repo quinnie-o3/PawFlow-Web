@@ -3,7 +3,12 @@
 import { useEffect, useId, useRef, type FormEvent } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { formatMessage, vi } from "@/lib/locale";
-import type { ProviderBooking } from "../../provider-workspace/liveApi";
+import type {
+  ProviderApiErrorInfo,
+  ProviderBooking,
+  ProviderPayment,
+  UpsertProviderPaymentInput,
+} from "../../provider-workspace/liveApi";
 import {
   getProviderErrorMessage,
   type ProviderLifecyclePermissions,
@@ -26,7 +31,9 @@ import type {
   BookingFeedback,
   ProviderBookingAction,
 } from "../types";
+import type { PendingUnknownPaymentEntry } from "../paymentLogic";
 import BookingStatusBadge from "./BookingStatusBadge";
+import SimulatedPaymentPanel from "./SimulatedPaymentPanel";
 import styles from "../bookings.module.css";
 
 type Props = {
@@ -46,6 +53,16 @@ type Props = {
   onReasonChange: (value: string) => void;
   onSubmitAction: (action: ProviderBookingAction, reason: string) => void;
   onReconcileUnknown: () => void;
+  payment?: ProviderPayment | null;
+  paymentLoadError?: ProviderApiErrorInfo | null;
+  paymentPendingUnknown?: PendingUnknownPaymentEntry | null;
+  paymentBusy?: boolean;
+  paymentReconciling?: boolean;
+  paymentSubmitError?: ProviderApiErrorInfo | null;
+  paymentFeedback?: BookingFeedback | null;
+  onSubmitPayment?: (input: UpsertProviderPaymentInput) => void;
+  onReconcilePayment?: () => void;
+  onRetryPayments?: () => void;
   onClose: () => void;
 };
 
@@ -66,6 +83,16 @@ export default function BookingDetailsDialog({
   onReasonChange,
   onSubmitAction,
   onReconcileUnknown,
+  payment = null,
+  paymentLoadError = null,
+  paymentPendingUnknown = null,
+  paymentBusy = false,
+  paymentReconciling = false,
+  paymentSubmitError = null,
+  paymentFeedback = null,
+  onSubmitPayment,
+  onReconcilePayment,
+  onRetryPayments,
   onClose,
 }: Props) {
   const hintPrefix = useId();
@@ -136,7 +163,7 @@ export default function BookingDetailsDialog({
       subtitle={formatMessage(vi.provider.bookings.details.subtitle, {
         facilityName,
       })}
-      disableClose={busy}
+      disableClose={busy || paymentBusy || paymentReconciling}
       restoreFocusFallbackId="bookings-title"
       onClose={onClose}
     >
@@ -524,6 +551,32 @@ export default function BookingDetailsDialog({
                 )}
               </div>
             ) : null}
+
+            {booking.status === "COMPLETED" && onSubmitPayment && (
+              <SimulatedPaymentPanel
+                bookingId={booking.id}
+                bookedPrice={booking.bookedPrice}
+                payment={payment}
+                paymentLoadError={paymentLoadError}
+                pendingUnknown={paymentPendingUnknown}
+                busy={paymentBusy}
+                reconciling={paymentReconciling}
+                locked={locked}
+                cooldownSeconds={cooldownSeconds}
+                feedback={
+                  paymentFeedback
+                    ? {
+                        tone: paymentFeedback.tone,
+                        message: paymentFeedback.message,
+                      }
+                    : null
+                }
+                submitError={paymentSubmitError}
+                onSubmit={onSubmitPayment}
+                onReconcile={onReconcilePayment}
+                onRetryPayments={onRetryPayments}
+              />
+            )}
 
             {isDetailReady && detailState.detail && (
               <details className={styles.log} open>

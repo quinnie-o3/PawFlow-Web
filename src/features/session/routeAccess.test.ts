@@ -10,6 +10,7 @@ import {
   hasValidBffSessionCookieValue,
   isProtectedPath,
   resolvePostLoginPath,
+  resolveRootDestination,
   sanitizeNextPath,
 } from "./routeAccess";
 import { config as proxyConfig, proxy } from "../../proxy";
@@ -19,7 +20,6 @@ const VALID_COOKIE = "a".repeat(43);
 
 test("route access policy classifies 100% of protected, public, and bypass routes accurately", () => {
   const protectedCases: Array<[string, BackendRole | null, boolean]> = [
-    ["/", null, true],
     ["/account", "CUSTOMER", false],
     ["/account/pets", "CUSTOMER", false],
     ["/bookings", "CUSTOMER", false],
@@ -36,8 +36,11 @@ test("route access policy classifies 100% of protected, public, and bypass route
     ["/dashboard/profile", "PROVIDER_OWNER", false],
     ["/dashboard/reviews", "PROVIDER_OWNER", false],
     ["/dashboard/services", "PROVIDER_OWNER", false],
+    ["/dashboard/staff", "PROVIDER_OWNER", false],
     ["/staff", "PROVIDER_STAFF", false],
     ["/staff/bookings", "PROVIDER_STAFF", false],
+    ["/staff/profile", "PROVIDER_STAFF", false],
+    ["/staff/services", "PROVIDER_STAFF", false],
     ["/admin", "ADMIN", false],
     ["/admin/activity-logs", "ADMIN", false],
     ["/admin/categories", "ADMIN", false],
@@ -93,6 +96,10 @@ test("route access policy classifies 100% of protected, public, and bypass route
     assert.deepEqual(classifyRouteAccess(pathname), { kind: "bypass" });
     assert.equal(isProtectedPath(pathname), false, pathname);
   }
+
+  // Root `/` smart dispatcher is public-other (server page.tsx handles cookie-based dispatch)
+  assert.deepEqual(classifyRouteAccess("/"), { kind: "public-other" });
+  assert.equal(isProtectedPath("/"), false);
 
   // Shared public avatar is public-other; /staff/* prefix remains protected (PROD-01)
   assert.deepEqual(classifyRouteAccess("/avatars/ngoc-mai.png"), {
@@ -294,6 +301,14 @@ test("buildLoginRedirectUrl preserves valid search params and omits ?next= for /
   assert.equal(buildLoginRedirectUrl("/login", ""), "/login");
 });
 
+test("resolveRootDestination dispatches guests and all 4 roles cleanly without 403", () => {
+  assert.equal(resolveRootDestination(null), "/discover");
+  assert.equal(resolveRootDestination("CUSTOMER"), "/discover");
+  assert.equal(resolveRootDestination("PROVIDER_OWNER"), "/dashboard");
+  assert.equal(resolveRootDestination("PROVIDER_STAFF"), "/staff/bookings");
+  assert.equal(resolveRootDestination("ADMIN"), "/admin");
+});
+
 test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fence, 503 R1 hide, 403 RBAC, and public allow", () => {
   // Pending on protected route -> wait without mounting children or redirecting
   assert.deepEqual(
@@ -319,7 +334,7 @@ test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fe
     { mode: "redirect-login", omitNext: false },
   );
 
-  // Anonymous on `/` -> redirect straight to /login without ?next=
+  // Anonymous on `/` -> allowed through to RootHomeRedirect / server page.tsx smart dispatcher
   assert.deepEqual(
     evaluateSessionGuard({
       pathname: "/",
@@ -328,7 +343,7 @@ test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fe
       hasPendingLogout: false,
       manualLogout: false,
     }),
-    { mode: "redirect-login", omitNext: true },
+    { mode: "allow" },
   );
 
   // In-flight manual logout -> pause without premature redirect or mounting children
@@ -490,18 +505,10 @@ test("Layer-1 src/proxy.ts redirects missing/malformed cookies with 307 + no-sto
     assert.equal(hasValidBffSessionCookieValue("short"), false);
     assert.equal(hasValidBffSessionCookieValue(""), false);
 
-    // `/` without cookie -> 307 straight to /login (no ?next=)
+    // `/` passes through Layer-1 proxy to server src/app/page.tsx smart dispatcher
     const rootRes = proxy(new NextRequest("http://localhost:3000/"));
-    assert.equal(rootRes.status, 307);
-    assert.equal(
-      rootRes.headers.get("location"),
-      "http://localhost:3000/login",
-    );
-    assert.equal(
-      rootRes.headers.get("cache-control"),
-      "private, no-store, max-age=0",
-    );
-    assert.equal(rootRes.headers.get("vary"), "Cookie");
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get("location"), null);
 
     // Protected route with query string & no cookie -> 307 preserving ?next=
     const adminRes = proxy(
