@@ -12,10 +12,13 @@ const tests = [
   "features/provider-profile/profileLogic.test.ts",
   "features/provider-availability/availabilityLogic.test.ts",
   "features/provider-bookings/bookingLogic.test.ts",
+  "features/provider-bookings/paymentLogic.test.ts",
   "features/provider-bookings/components/BookingDetailsDialog.test.tsx",
+  "features/provider-staff/staffLogic.test.ts",
   "features/provider-customers/customerLogic.test.ts",
   "features/provider-dashboard/data/dashboardAnalytics.test.ts",
   "features/provider-notifications/notificationLogic.test.ts",
+  "features/provider-reviews/reviewLogic.test.ts",
   "features/provider-services/serviceLogic.test.ts",
   "lib/locale.test.ts",
 ];

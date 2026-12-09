@@ -44,6 +44,7 @@ import {
   formatTimeHhMm,
   getDayOfWeekLabel,
   groupWorkingHoursByDay,
+  isServiceAvailableForNewSlot,
   keepSlotCreateNoCandidateObserved,
   keepSlotUncertainOnLifecycleLock,
   keepSlotUncertainOnSourceObserved,
@@ -398,7 +399,7 @@ export default function ProviderAvailabilityPage() {
     setWorkingSession((current) => closeWorkingHoursDialogSession(current));
     setSlotsDialogIdentity(null);
     const firstActive = availabilityState.services.find(
-      (item) => item.status === "ACTIVE",
+      isServiceAvailableForNewSlot,
     );
     setSlotSession((current) =>
       openCreateSlotDialogSession(

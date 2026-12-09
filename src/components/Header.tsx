@@ -7,6 +7,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Bell, Menu } from "lucide-react";
+import AccountMenu from "@/components/AccountMenu";
 import UserAvatar from "@/components/ui/UserAvatar";
 import NotificationDropdown from "@/features/provider-notifications/components/NotificationDropdown";
 
@@ -65,7 +66,7 @@ export default function Header({ provider = false }: { provider?: boolean }) {
 
         <nav
           className={`absolute left-1/2 top-1/2 ${provider ? "hidden min-[1440px]:flex" : "flex"} -translate-x-1/2 -translate-y-1/2 items-center gap-[50px]`}
-          aria-label="Dashboard navigation"
+          aria-label={vi.common.a11y.dashboardNavigation}
         >
           {navItems.map((item) => (
             <Link
@@ -73,9 +74,9 @@ export default function Header({ provider = false }: { provider?: boolean }) {
               href={item.href}
               prefetch={provider ? false : undefined}
               aria-current={provider && isActive(item.href) ? "page" : undefined}
-              className="flex h-[44px] items-center justify-center whitespace-nowrap text-center text-[14px] font-bold leading-[20px] text-[#999999] transition-colors hover:text-[#410075]"
+              className="flex h-[44px] items-center justify-center whitespace-nowrap text-center text-[14px] font-bold leading-[20px] text-[var(--text-secondary)] transition-colors hover:text-[#410075]"
             >
-              {provider ? <span className={isActive(item.href) ? "text-[#410075] underline decoration-2 underline-offset-8" : "text-[#999999] hover:text-[#410075]"}>{item.label}</span> : item.label}
+              {provider ? <span className={isActive(item.href) ? "text-[#410075] underline decoration-2 underline-offset-8" : "text-[var(--text-secondary)] hover:text-[#410075]"}>{item.label}</span> : <span className="text-[var(--text-secondary)] hover:text-[#410075]">{item.label}</span>}
             </Link>
           ))}
         </nav>
@@ -91,10 +92,14 @@ export default function Header({ provider = false }: { provider?: boolean }) {
             </Link>
           )}
 
-          <Link href="/dashboard/profile" prefetch={provider ? false : undefined} aria-label={provider ? vi.common.navigation.providerProfile : vi.common.a11y.userProfile}>
-            <UserAvatar size={44} />
-          </Link>
-          {provider && <>
+          {provider ? (
+            <AccountMenu role="PROVIDER_OWNER" avatarSize={40} />
+          ) : (
+            <Link href="/dashboard/profile" aria-label={vi.common.a11y.userProfile}>
+              <UserAvatar size={44} />
+            </Link>
+          )}
+          {provider && (
             <details ref={menu} className="relative min-[1440px]:hidden"
               onKeyDown={(event) => {
                 if (event.key === "Escape" && menu.current?.open) {
@@ -120,12 +125,7 @@ export default function Header({ provider = false }: { provider?: boolean }) {
                   className={`block rounded-[6px] px-3 py-2 text-[14px] leading-5 hover:bg-[var(--surface-primary)]${isActive(item.href) ? " bg-[var(--surface-primary)] font-bold" : ""}`}>{item.label}</Link>)}
               </nav>
             </details>
-            <span tabIndex={0} title={vi.common.language.unavailable} className="hidden min-[1440px]:block">
-              <button type="button" disabled aria-label={vi.common.language.switchUnavailable} className="flex h-9 w-[76px] cursor-not-allowed items-center justify-center rounded-[9px] bg-[var(--surface-primary)] text-[var(--accent-hover)]">
-                <span className="text-[12px] font-semibold leading-[18px]">VI / EN</span>
-              </button>
-            </span>
-          </>}
+          )}
         </div>
       </div>
     </header>

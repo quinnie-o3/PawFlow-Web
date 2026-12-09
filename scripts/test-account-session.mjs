@@ -12,6 +12,7 @@ const tests = [
   "features/auth/recovery/recovery",
   "features/customer-account/profileLogic",
   "features/customer-account/api",
+  "features/customer-account/providerOnboarding",
   "features/customer-pets/petLogic",
   "features/customer-pets/petImages",
   "features/session/client",

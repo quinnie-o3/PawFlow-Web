@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Info } from "lucide-react";
 import { formatMessage, vi } from "@/lib/locale";
 import { ApiError, isRequestCancelled } from "../../../lib/api/errors";
@@ -14,6 +15,10 @@ import {
   snapshot,
 } from "../../session/client";
 import { roleHome } from "../../session/model";
+import {
+  buildLoginRedirectUrl,
+  sanitizeNextPath,
+} from "../../session/routeAccess";
 import { decodePets } from "../../customer-account/api";
 import type { CustomerPet } from "../../customer-pets/types";
 import {
@@ -91,6 +96,14 @@ export default function LiveBookingPanel({
   onRefreshAvailability,
 }: LiveBookingPanelProps) {
   const session = useSession();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchString = searchParams.toString();
+  const guestLoginHref = buildLoginRedirectUrl(pathname, searchString);
+  const currentPathWithSearch = searchString
+    ? `${pathname}?${searchString}`
+    : pathname;
+  const safeReturnPath = sanitizeNextPath(currentPathWithSearch);
   const t = vi.booking.live;
 
   const [trackedSession, setTrackedSession] = useState<{
@@ -630,7 +643,7 @@ export default function LiveBookingPanel({
           <p>{t.guestDescription}</p>
           <div className={detailStyles.bookingActions}>
             <Link
-              href="/login"
+              href={guestLoginHref}
               prefetch={false}
               className={shell.primaryButton}
             >
@@ -776,7 +789,13 @@ export default function LiveBookingPanel({
             )}
             <p>{vi.booking.petSharing}</p>
             <Link
-              href="/account/pets"
+              href={
+                petsState.status === "ready" &&
+                petsState.items.length === 0 &&
+                safeReturnPath
+                  ? `/account/pets?returnTo=${encodeURIComponent(safeReturnPath)}`
+                  : "/account/pets"
+              }
               prefetch={false}
               className={styles.secondary}
             >

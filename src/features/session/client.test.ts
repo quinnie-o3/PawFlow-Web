@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   acceptSession,
+  apiMessage,
   bffRequest,
   clearClient,
   privateCache,
   snapshot,
 } from "./client";
+import { ApiError } from "../../lib/api/errors";
 import type { SessionView } from "./model";
 const view = (id: string): SessionView => ({
   generation: `generation-${id}`,
@@ -443,4 +445,21 @@ test("Firefox LSNG race: logout-cleared BroadcastChannel clears session and boot
     }
     clearClient();
   }
+});
+
+
+test("FE-057: apiMessage distinguishes 400/401/403/404/409/422/429 (with & without Retry-After)/5xx/network and quotes correlationId on 5xx/network", () => {
+  const corr = "corr-client-test-1";
+  assert.match(apiMessage(new ApiError("http", 400, "INVALID_REQUEST", null, null, corr)), /chưa hợp lệ/i);
+  assert.match(apiMessage(new ApiError("http", 422, "UNPROCESSABLE_ENTITY", null, null, corr)), /định dạng|điều kiện/i);
+  assert.match(apiMessage(new ApiError("http", 401, "SESSION_ENDED", null, null, corr)), /kết thúc/);
+  assert.match(apiMessage(new ApiError("http", 403, "FORBIDDEN", null, null, corr)), /không có quyền/);
+  assert.match(apiMessage(new ApiError("http", 404, "NOT_FOUND", null, null, corr)), /không tồn tại/);
+  assert.match(apiMessage(new ApiError("http", 409, "CONFLICT", null, null, corr)), /thay đổi/);
+  assert.match(apiMessage(new ApiError("http", 429, "RATE_LIMITED", null, 30, corr)), /30 giây/);
+  assert.match(apiMessage(new ApiError("http", 429, "RATE_LIMITED", null, null, corr)), /ít phút/);
+  const serverMsg = apiMessage(new ApiError("http", 502, "SERVER_ERROR", null, null, corr));
+  assert.ok(serverMsg.includes(`Mã tham chiếu: ${corr}`));
+  const netMsg = apiMessage(new ApiError("network", null, null, null, null, corr));
+  assert.ok(netMsg.includes(`Mã tham chiếu: ${corr}`));
 });

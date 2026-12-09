@@ -1,4 +1,5 @@
-import { Lock, Pencil } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Lock, Pencil } from "lucide-react";
 import { vi } from "@/lib/locale";
 import {
   formatProfileRating,
@@ -71,7 +72,17 @@ export default function ProfileInformation({
               {fieldsLocale.rating} · {infoLocale.readonlyTag}
             </dt>
             <dd>
-              {formatProfileRating(profile.ratingAvg, profile.ratingCount)}
+              <span>
+                {formatProfileRating(profile.ratingAvg, profile.ratingCount)}
+              </span>{" "}
+              <Link
+                href="/dashboard/reviews"
+                prefetch={false}
+                className={styles.outlineButton}
+              >
+                {infoLocale.manageReviewsLink}
+                <ArrowUpRight aria-hidden="true" size={14} />
+              </Link>
             </dd>
           </div>
           <div>

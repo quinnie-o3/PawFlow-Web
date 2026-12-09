@@ -1,19 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, isRequestCancelled } from "@/lib/api/errors";
+import { queryKeys } from "@/lib/api/queryCache";
 import { formatMessage, vi } from "@/lib/locale";
-import { snapshot } from "../session/client";
+import { privateCache, snapshot } from "../session/client";
 import {
   classifyProviderError,
   completeProviderBooking,
   confirmProviderBooking,
   getProviderBookingDetail,
+  getProviderPaymentByBookingId,
   listProviderBookings,
+  listProviderPayments,
   noShowProviderBooking,
   rejectProviderBooking,
+  upsertProviderPayment,
   type ProviderApiErrorInfo,
   type ProviderBooking,
+  type ProviderPayment,
+  type UpsertProviderPaymentInput,
 } from "../provider-workspace/liveApi";
 import {
   getProviderErrorMessage,
@@ -45,6 +51,17 @@ import type {
   BookingListLoadState,
   ProviderBookingAction,
 } from "./types";
+import {
+  EMPTY_PENDING_UNKNOWN_PAYMENTS,
+  PAYMENT_STATUS_LABELS,
+  clearPendingUnknownPayment,
+  getPendingUnknownPayment,
+  indexPaymentsByBookingId,
+  mergeUpdatedPayment,
+  reconcilePaymentWithServer,
+  storePendingUnknownPayment,
+  type PendingUnknownPaymentMap,
+} from "./paymentLogic";
 
 const EMPTY_LIST: BookingListLoadState = {
   identity: null,
@@ -74,6 +91,34 @@ type ScopedDateFilters = Readonly<{
   fromDate: string;
   toDate: string;
 }>;
+
+type PaymentsListState = Readonly<{
+  identity: string | null;
+  status: "idle" | "loading" | "ready" | "error";
+  payments: readonly ProviderPayment[];
+  error: ProviderApiErrorInfo | null;
+  reloading: boolean;
+}>;
+
+type ScopedPaymentError = Readonly<{
+  identity: string | null;
+  bookingId: string | null;
+  error: ProviderApiErrorInfo | null;
+}>;
+
+const EMPTY_PAYMENTS_LIST: PaymentsListState = {
+  identity: null,
+  status: "idle",
+  payments: [],
+  error: null,
+  reloading: false,
+};
+
+const EMPTY_PAYMENT_ERROR: ScopedPaymentError = {
+  identity: null,
+  bookingId: null,
+  error: null,
+};
 
 const EMPTY_SELECTION: ScopedSelection = { identity: null, bookingId: null };
 const EMPTY_FEEDBACK: ScopedFeedback = { identity: null, feedback: null };
@@ -108,6 +153,7 @@ export function useProviderBookings() {
   } = profileState;
   const { canFetchPrivate, identity, resetPrivateState, hidePrivateData } =
     sessionBoundary;
+  const isProfileNotFound = profileStatus === "not-found";
 
   const [listState, setListState] = useState<BookingListLoadState>(EMPTY_LIST);
   const [selectionState, setSelectionState] =
@@ -121,16 +167,33 @@ export function useProviderBookings() {
     useState<ScopedFeedback>(EMPTY_FEEDBACK);
   const [dateFilterState, setDateFilterState] =
     useState<ScopedDateFilters>(EMPTY_DATE_FILTERS);
+  const [paymentsState, setPaymentsState] =
+    useState<PaymentsListState>(EMPTY_PAYMENTS_LIST);
+  const [pendingUnknownPayments, setPendingUnknownPayments] =
+    useState<PendingUnknownPaymentMap>(EMPTY_PENDING_UNKNOWN_PAYMENTS);
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const [paymentReconciling, setPaymentReconciling] = useState(false);
+  const [paymentSubmitError, setPaymentSubmitError] =
+    useState<ScopedPaymentError>(EMPTY_PAYMENT_ERROR);
+  const [paymentFeedbackState, setPaymentFeedbackState] =
+    useState<ScopedFeedback>(EMPTY_FEEDBACK);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
   const listControllerRef = useRef<AbortController | null>(null);
+  const paymentsControllerRef = useRef<AbortController | null>(null);
   const detailLoaderRef = useRef<BookingDetailLoader | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
+  const paymentMutationControllerRef = useRef<AbortController | null>(null);
   const pendingUnknownRef = useRef<PendingUnknownBookingMap>(
     EMPTY_PENDING_UNKNOWN_BOOKINGS,
   );
+  const pendingUnknownPaymentsRef = useRef<PendingUnknownPaymentMap>(
+    EMPTY_PENDING_UNKNOWN_PAYMENTS,
+  );
   const listRequestIdRef = useRef(0);
+  const paymentsRequestIdRef = useRef(0);
   const submittingRef = useRef(false);
+  const paymentSubmittingRef = useRef(false);
   const currentIdentityRef = useRef<string | null>(identity);
   const canFetchRef = useRef(canFetchPrivate);
   const lockActionsRef = useRef(sessionBoundary.lockActions);
@@ -147,6 +210,10 @@ export function useProviderBookings() {
   useEffect(() => {
     pendingUnknownRef.current = pendingUnknownState;
   }, [pendingUnknownState]);
+
+  useEffect(() => {
+    pendingUnknownPaymentsRef.current = pendingUnknownPayments;
+  }, [pendingUnknownPayments]);
 
   useEffect(() => {
     currentIdentityRef.current = identity;
@@ -221,8 +288,12 @@ export function useProviderBookings() {
       loader.interruptForHide();
       listControllerRef.current?.abort();
       listControllerRef.current = null;
+      paymentsControllerRef.current?.abort();
+      paymentsControllerRef.current = null;
       mutationControllerRef.current?.abort();
       mutationControllerRef.current = null;
+      paymentMutationControllerRef.current?.abort();
+      paymentMutationControllerRef.current = null;
     };
   }, [getDetailLoader]);
 
@@ -233,13 +304,13 @@ export function useProviderBookings() {
       identity,
       canFetch: canFetchPrivate,
       selectedBookingId,
-      profileNotFound: profileStatus === "not-found",
+      profileNotFound: isProfileNotFound,
     });
   }, [
     canFetchPrivate,
     getDetailLoader,
     identity,
-    profileStatus,
+    isProfileNotFound,
     selectedBookingId,
   ]);
 
@@ -249,20 +320,32 @@ export function useProviderBookings() {
   useEffect(() => {
     if (!resetPrivateState) return;
     listRequestIdRef.current++;
+    paymentsRequestIdRef.current++;
     listControllerRef.current?.abort();
+    paymentsControllerRef.current?.abort();
     detailLoaderRef.current?.resetPrivate();
     mutationControllerRef.current?.abort();
+    paymentMutationControllerRef.current?.abort();
     listControllerRef.current = null;
+    paymentsControllerRef.current = null;
     mutationControllerRef.current = null;
+    paymentMutationControllerRef.current = null;
     submittingRef.current = false;
+    paymentSubmittingRef.current = false;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (cancelled) return;
       setListState(EMPTY_LIST);
+      setPaymentsState(EMPTY_PAYMENTS_LIST);
       setSelectionState(EMPTY_SELECTION);
       setDetailState(EMPTY_DETAIL);
       setDraftState(EMPTY_DRAFT);
       setPendingUnknownState(EMPTY_PENDING_UNKNOWN_BOOKINGS);
+      setPendingUnknownPayments(EMPTY_PENDING_UNKNOWN_PAYMENTS);
+      setPaymentSubmitting(false);
+      setPaymentReconciling(false);
+      setPaymentSubmitError(EMPTY_PAYMENT_ERROR);
+      setPaymentFeedbackState(EMPTY_FEEDBACK);
       setFeedbackState(EMPTY_FEEDBACK);
       setDateFilterState(EMPTY_DATE_FILTERS);
       setCooldownSeconds(0);
@@ -381,9 +464,98 @@ export function useProviderBookings() {
     [applyCooldown, markNotFound],
   );
 
+  const fetchPaymentsList = useCallback(
+    async (mode: "initial" | "refresh"): Promise<ProviderPayment[] | null> => {
+      const targetIdentity = currentIdentityRef.current;
+      if (!canFetchRef.current || !targetIdentity) return null;
+
+      const controller = new AbortController();
+      paymentsControllerRef.current?.abort();
+      paymentsControllerRef.current = controller;
+      const requestId = ++paymentsRequestIdRef.current;
+
+      if (mode === "refresh") {
+        setPaymentsState((current) =>
+          current.identity === targetIdentity
+            ? { ...current, reloading: true, error: null }
+            : {
+                identity: targetIdentity,
+                status: "loading",
+                payments: [],
+                error: null,
+                reloading: true,
+              },
+        );
+      }
+
+      try {
+        const payments = await listProviderPayments({
+          signal: controller.signal,
+        });
+        if (
+          controller.signal.aborted ||
+          paymentsRequestIdRef.current !== requestId ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          return null;
+        }
+        setPaymentsState({
+          identity: targetIdentity,
+          status: "ready",
+          payments,
+          error: null,
+          reloading: false,
+        });
+        return payments;
+      } catch (err) {
+        if (
+          isRequestCancelled(err) ||
+          controller.signal.aborted ||
+          paymentsRequestIdRef.current !== requestId ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          if (
+            currentIdentityRef.current === targetIdentity &&
+            paymentsRequestIdRef.current === requestId
+          ) {
+            setPaymentsState((current) =>
+              current.identity === targetIdentity
+                ? { ...current, reloading: false }
+                : current,
+            );
+          }
+          return null;
+        }
+        const info = classifyProviderError(err, "list-payments");
+        applyCooldown(info);
+        if (info.outcome === "session-ended") {
+          setPaymentsState(EMPTY_PAYMENTS_LIST);
+          return null;
+        }
+        setPaymentsState((current) =>
+          current.identity === targetIdentity && current.status === "ready"
+            ? { ...current, reloading: false, error: info }
+            : {
+                identity: targetIdentity,
+                status: "error",
+                payments: [],
+                error: info,
+                reloading: false,
+              },
+        );
+        return null;
+      } finally {
+        if (paymentsControllerRef.current === controller) {
+          paymentsControllerRef.current = null;
+        }
+      }
+    },
+    [applyCooldown],
+  );
+
   // Initial list fetch when an owner session is ready and profile is not missing.
   useEffect(() => {
-    if (!canFetchPrivate || !identity || profileStatus === "not-found") {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
       listControllerRef.current?.abort();
       listControllerRef.current = null;
       return;
@@ -461,7 +633,75 @@ export function useProviderBookings() {
         listControllerRef.current = null;
       }
     };
-  }, [canFetchPrivate, identity, profileStatus, markNotFound, applyCooldown]);
+  }, [canFetchPrivate, identity, isProfileNotFound, markNotFound, applyCooldown]);
+
+  // Parallel payment list fetch (errors remain isolated and never break bookings list).
+  useEffect(() => {
+    if (!canFetchPrivate || !identity || isProfileNotFound) {
+      paymentsControllerRef.current?.abort();
+      paymentsControllerRef.current = null;
+      return;
+    }
+
+    const controller = new AbortController();
+    paymentsControllerRef.current?.abort();
+    paymentsControllerRef.current = controller;
+    const requestId = ++paymentsRequestIdRef.current;
+    const targetIdentity = identity;
+
+    listProviderPayments({ signal: controller.signal }).then(
+      (payments) => {
+        if (
+          controller.signal.aborted ||
+          paymentsRequestIdRef.current !== requestId ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          return;
+        }
+        setPaymentsState({
+          identity: targetIdentity,
+          status: "ready",
+          payments,
+          error: null,
+          reloading: false,
+        });
+      },
+      (err) => {
+        if (
+          isRequestCancelled(err) ||
+          controller.signal.aborted ||
+          paymentsRequestIdRef.current !== requestId ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          return;
+        }
+        const info = classifyProviderError(err, "list-payments");
+        applyCooldown(info);
+        if (info.outcome === "session-ended") {
+          setPaymentsState(EMPTY_PAYMENTS_LIST);
+          return;
+        }
+        setPaymentsState((current) =>
+          current.identity === targetIdentity && current.status === "ready"
+            ? { ...current, reloading: false, error: info }
+            : {
+                identity: targetIdentity,
+                status: "error",
+                payments: [],
+                error: info,
+                reloading: false,
+              },
+        );
+      },
+    );
+
+    return () => {
+      controller.abort();
+      if (paymentsControllerRef.current === controller) {
+        paymentsControllerRef.current = null;
+      }
+    };
+  }, [canFetchPrivate, identity, isProfileNotFound, applyCooldown]);
 
   const fetchBookingDetail = useCallback(
     (bookingId: string): Promise<FetchBookingDetailResult> => {
@@ -477,6 +717,8 @@ export function useProviderBookings() {
       selectedBookingIdRef.current = bookingId;
       setSelectionState({ identity: targetIdentity, bookingId });
       setFeedbackState(EMPTY_FEEDBACK);
+      setPaymentFeedbackState(EMPTY_FEEDBACK);
+      setPaymentSubmitError(EMPTY_PAYMENT_ERROR);
       const preservedUnknown = getPendingUnknownBooking(
         pendingUnknownRef.current,
         targetIdentity,
@@ -504,12 +746,13 @@ export function useProviderBookings() {
   );
 
   const closeBooking = useCallback(() => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || paymentSubmittingRef.current) return;
     selectedBookingIdRef.current = null;
     detailLoaderRef.current?.closeSelection();
     setSelectionState(EMPTY_SELECTION);
     setDetailState(EMPTY_DETAIL);
-    // R2: preserve any unknown draft in pendingUnknownState; only clear non-unknown active draft.
+    setPaymentSubmitError(EMPTY_PAYMENT_ERROR);
+    // R2: preserve any unknown draft in pendingUnknownState & pendingUnknownPayments.
     setDraftState((current) =>
       current.phase === "unknown" ? current : EMPTY_DRAFT,
     );
@@ -1030,10 +1273,296 @@ export function useProviderBookings() {
     }
   }, [draftState, fetchBookingDetail, fetchBookingsList, reloadProfile]);
 
+  const submitPayment = useCallback(
+    async (bookingId: string, input: UpsertProviderPaymentInput) => {
+      const targetIdentity = currentIdentityRef.current;
+      if (
+        !targetIdentity ||
+        !canFetchRef.current ||
+        lockActionsRef.current ||
+        paymentSubmittingRef.current ||
+        getPendingUnknownPayment(
+          pendingUnknownPaymentsRef.current,
+          targetIdentity,
+          bookingId,
+        ) !== null
+      ) {
+        return;
+      }
+
+      paymentSubmittingRef.current = true;
+      setPaymentSubmitting(true);
+      setPaymentSubmitError(EMPTY_PAYMENT_ERROR);
+      setPaymentFeedbackState(EMPTY_FEEDBACK);
+
+      const controller = new AbortController();
+      paymentMutationControllerRef.current?.abort();
+      paymentMutationControllerRef.current = controller;
+
+      try {
+        const updated = await upsertProviderPayment(bookingId, input, {
+          signal: controller.signal,
+        });
+        const liveIdentity = providerSessionIdentityKey(snapshot());
+        if (
+          liveIdentity !== targetIdentity ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          const fallbackError = classifyProviderError(
+            new ApiError("network"),
+            "upsert-payment",
+          );
+          setPendingUnknownPayments((map) =>
+            storePendingUnknownPayment(map, {
+              identity: targetIdentity,
+              bookingId,
+              expected: input,
+              error: fallbackError,
+              reconcileError: null,
+              reconcileNote: null,
+            }),
+          );
+          return;
+        }
+
+        setPaymentsState((current) => ({
+          identity: targetIdentity,
+          status: "ready",
+          payments:
+            current.identity === targetIdentity
+              ? mergeUpdatedPayment(current.payments, updated)
+              : [updated],
+          error: null,
+          reloading: false,
+        }));
+        setPendingUnknownPayments((map) =>
+          clearPendingUnknownPayment(map, targetIdentity, bookingId),
+        );
+        setPaymentFeedbackState({
+          identity: targetIdentity,
+          feedback: {
+            bookingId,
+            tone: "success",
+            message: formatMessage(
+              vi.provider.bookings.payment.updatedSuccess,
+              {
+                bookingId,
+                status: PAYMENT_STATUS_LABELS[updated.paymentStatus],
+              },
+            ),
+          },
+        });
+        void fetchPaymentsList("refresh");
+      } catch (err) {
+        if (isRequestCancelled(err) || controller.signal.aborted) {
+          const liveIdentity = providerSessionIdentityKey(snapshot());
+          if (liveIdentity !== targetIdentity) {
+            setPendingUnknownPayments(EMPTY_PENDING_UNKNOWN_PAYMENTS);
+            return;
+          }
+          const fallbackError = classifyProviderError(
+            new ApiError("network"),
+            "upsert-payment",
+          );
+          setPendingUnknownPayments((map) =>
+            storePendingUnknownPayment(map, {
+              identity: targetIdentity,
+              bookingId,
+              expected: input,
+              error: fallbackError,
+              reconcileError: null,
+              reconcileNote: null,
+            }),
+          );
+          return;
+        }
+        if (
+          providerSessionIdentityKey(snapshot()) !== targetIdentity ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          return;
+        }
+        const info = classifyProviderError(err, "upsert-payment");
+        applyCooldown(info);
+        if (info.outcome === "session-ended") {
+          setPendingUnknownPayments(EMPTY_PENDING_UNKNOWN_PAYMENTS);
+          return;
+        }
+        if (info.outcome === "unknown") {
+          setPendingUnknownPayments((map) =>
+            storePendingUnknownPayment(map, {
+              identity: targetIdentity,
+              bookingId,
+              expected: input,
+              error: info,
+              reconcileError: null,
+              reconcileNote: null,
+            }),
+          );
+          return;
+        }
+        if (info.code === "PROVIDER_PROFILE_NOT_FOUND") {
+          markNotFound();
+          return;
+        }
+        setPaymentSubmitError({
+          identity: targetIdentity,
+          bookingId,
+          error: info,
+        });
+        if (info.shouldReconcile) {
+          void Promise.all([
+            fetchBookingDetail(bookingId),
+            fetchPaymentsList("refresh"),
+          ]);
+        }
+      } finally {
+        if (paymentMutationControllerRef.current === controller) {
+          paymentMutationControllerRef.current = null;
+        }
+        paymentSubmittingRef.current = false;
+        setPaymentSubmitting(false);
+      }
+    },
+    [applyCooldown, fetchBookingDetail, fetchPaymentsList, markNotFound],
+  );
+
+  const reconcilePaymentUnknown = useCallback(
+    async (bookingId: string) => {
+      const targetIdentity = currentIdentityRef.current;
+      const pending = getPendingUnknownPayment(
+        pendingUnknownPaymentsRef.current,
+        targetIdentity,
+        bookingId,
+      );
+      if (
+        !targetIdentity ||
+        !pending ||
+        !canFetchRef.current ||
+        lockActionsRef.current ||
+        paymentSubmittingRef.current
+      ) {
+        return;
+      }
+
+      paymentSubmittingRef.current = true;
+      setPaymentReconciling(true);
+      setPaymentFeedbackState(EMPTY_FEEDBACK);
+
+      try {
+        let observed: ProviderPayment | null = null;
+        try {
+          observed = await getProviderPaymentByBookingId(bookingId);
+        } catch (err) {
+          const info = classifyProviderError(err, "get-payment");
+          if (info.code !== "PAYMENT_NOT_FOUND") {
+            applyCooldown(info);
+            if (info.outcome === "session-ended") {
+              setPendingUnknownPayments(EMPTY_PENDING_UNKNOWN_PAYMENTS);
+              return;
+            }
+            setPendingUnknownPayments((map) =>
+              storePendingUnknownPayment(map, {
+                ...pending,
+                reconcileError: info,
+              }),
+            );
+            return;
+          }
+          observed = null;
+        }
+
+        const liveIdentity = providerSessionIdentityKey(snapshot());
+        if (
+          liveIdentity !== targetIdentity ||
+          currentIdentityRef.current !== targetIdentity
+        ) {
+          return;
+        }
+
+        if (observed) {
+          setPaymentsState((current) => ({
+            identity: targetIdentity,
+            status: "ready",
+            payments:
+              current.identity === targetIdentity
+                ? mergeUpdatedPayment(current.payments, observed)
+                : [observed],
+            error: null,
+            reloading: false,
+          }));
+        }
+
+        const outcome = reconcilePaymentWithServer(pending.expected, observed);
+        if (outcome === "applied" && observed) {
+          privateCache.invalidate(queryKeys.provider.payments());
+          privateCache.invalidate(queryKeys.provider.paymentByBooking(bookingId));
+          privateCache.invalidate(queryKeys.provider.bookings());
+          privateCache.invalidate(queryKeys.provider.dashboardAll());
+          setPendingUnknownPayments((map) =>
+            clearPendingUnknownPayment(map, targetIdentity, bookingId),
+          );
+          setPaymentFeedbackState({
+            identity: targetIdentity,
+            feedback: {
+              bookingId,
+              tone: "success",
+              message: formatMessage(
+                vi.provider.bookings.payment.reconcileApplied,
+                {
+                  bookingId,
+                  status: PAYMENT_STATUS_LABELS[observed.paymentStatus],
+                },
+              ),
+            },
+          });
+          void fetchPaymentsList("refresh");
+          return;
+        }
+
+        if (outcome === "source-observed" && observed) {
+          setPendingUnknownPayments((map) =>
+            storePendingUnknownPayment(map, {
+              ...pending,
+              reconcileError: null,
+              reconcileNote: formatMessage(
+                vi.provider.bookings.payment.reconcileSourceObserved,
+                { observed: PAYMENT_STATUS_LABELS[observed.paymentStatus] },
+              ),
+            }),
+          );
+          return;
+        }
+
+        setPendingUnknownPayments((map) =>
+          storePendingUnknownPayment(map, {
+            ...pending,
+            reconcileError: null,
+            reconcileNote: formatMessage(
+              vi.provider.bookings.payment.reconcileNotFound,
+              { bookingId },
+            ),
+          }),
+        );
+      } finally {
+        paymentSubmittingRef.current = false;
+        setPaymentReconciling(false);
+      }
+    },
+    [applyCooldown, fetchPaymentsList],
+  );
+
   const reloadAll = useCallback(async () => {
     if (cooldownSeconds > 0 || lockActionsRef.current) return;
-    await Promise.all([reloadProfile(), fetchBookingsList("refresh")]);
-  }, [cooldownSeconds, fetchBookingsList, reloadProfile]);
+    await Promise.all([
+      reloadProfile(),
+      fetchBookingsList("refresh"),
+      fetchPaymentsList("refresh"),
+    ]);
+  }, [cooldownSeconds, fetchBookingsList, fetchPaymentsList, reloadProfile]);
 
   const matchesVisibleIdentity =
     !hidePrivateData &&
@@ -1054,6 +1583,48 @@ export function useProviderBookings() {
     matchesVisibleIdentity && listState.status === "ready"
       ? listState.bookings
       : [];
+
+  const paymentsVisible =
+    !hidePrivateData &&
+    !resetPrivateState &&
+    identity !== null &&
+    paymentsState.identity === identity;
+
+  const paymentsByBookingId = useMemo(
+    () =>
+      paymentsVisible && paymentsState.status === "ready"
+        ? indexPaymentsByBookingId(paymentsState.payments)
+        : {},
+    [paymentsVisible, paymentsState.status, paymentsState.payments],
+  );
+
+  const paymentsError =
+    paymentsVisible && paymentsState.error ? paymentsState.error : null;
+
+  const selectedPaymentPendingUnknown =
+    preservedIdentity && selectedBookingId
+      ? getPendingUnknownPayment(
+          pendingUnknownPayments,
+          identity,
+          selectedBookingId,
+        )
+      : null;
+
+  const activePaymentSubmitError =
+    preservedIdentity &&
+    selectedBookingId &&
+    paymentSubmitError.identity === identity &&
+    paymentSubmitError.bookingId === selectedBookingId
+      ? paymentSubmitError.error
+      : null;
+
+  const activePaymentFeedback =
+    matchesVisibleIdentity &&
+    selectedBookingId &&
+    paymentFeedbackState.identity === identity &&
+    paymentFeedbackState.feedback?.bookingId === selectedBookingId
+      ? paymentFeedbackState.feedback
+      : null;
 
   const activeDraft: BookingDraftState =
     preservedIdentity && draftState.identity === identity
@@ -1091,6 +1662,14 @@ export function useProviderBookings() {
     sessionBoundary,
     listStatus,
     bookings,
+    paymentsByBookingId,
+    paymentsError,
+    paymentsReloading: paymentsVisible ? paymentsState.reloading : false,
+    paymentSubmitting,
+    paymentReconciling,
+    selectedPaymentPendingUnknown,
+    paymentSubmitError: activePaymentSubmitError,
+    paymentFeedback: activePaymentFeedback,
     listError: matchesVisibleIdentity ? listState.error : null,
     refreshError: matchesVisibleIdentity ? listState.refreshError : null,
     reloading: matchesVisibleIdentity ? listState.reloading : false,
@@ -1104,6 +1683,7 @@ export function useProviderBookings() {
     setDateRange,
     reloadAll,
     retryList: () => void fetchBookingsList("refresh"),
+    retryPayments: () => void fetchPaymentsList("refresh"),
     openBooking,
     closeBooking,
     retryDetail: (id: string) => void fetchBookingDetail(id),
@@ -1112,5 +1692,7 @@ export function useProviderBookings() {
     updateReason,
     submitAction,
     reconcileUnknown,
+    submitPayment,
+    reconcilePaymentUnknown,
   };
 }

@@ -1,8 +1,10 @@
+import Link from "next/link";
 import type { MetricCardData, MetricTone } from "../types";
 import {
   CancellationIcon,
   CardsIcon,
   ChartIcon,
+  LinkIcon,
   MetricCalendarIcon,
   PaymentIcon,
   StackIcon,
@@ -62,6 +64,17 @@ export default function MetricCard({ metric }: MetricCardProps) {
         <p className="mt-2 text-[12px] leading-4 text-[var(--text-secondary)]">
           {metric.description}
         </p>
+      )}
+
+      {metric.href && metric.actionLabel && (
+        <Link
+          href={metric.href}
+          prefetch={false}
+          className="mt-3 inline-flex w-fit items-center gap-1 text-[12px] font-semibold text-[var(--accent-hover)] underline underline-offset-4"
+        >
+          {metric.actionLabel}
+          <LinkIcon small className="h-3.5 w-3.5" />
+        </Link>
       )}
     </article>
   );

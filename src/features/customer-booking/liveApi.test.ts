@@ -36,6 +36,8 @@ import {
   decodeCustomerBooking,
   decodeCustomerBookingDetail,
   decodeCustomerBookings,
+  decodeCustomerComplaint,
+  decodeCustomerReview,
   decodePublicAvailabilitySlot,
   isValidIdempotencyKey,
   normalizeBookingNote,
@@ -1327,4 +1329,255 @@ test("R1 & R2 customer cancel: 503 same-identity abort recovers to unknown, clos
     recoverAbortedCancelState(reconciling.state, identityB, now + 500),
     { phase: "idle" },
   );
+});
+
+test("Cluster 7B customer reviews & complaints BFF routes enforce validation, strict projection, no-store headers, and sanitized errors", async () => {
+  const sampleReview = {
+    id: "9007199254740993",
+    bookingId: "5001",
+    rating: 5,
+    comment: "Dịch vụ rất tốt",
+    providerResponse: "Cảm ơn bạn",
+    respondedAt: "2026-12-07T09:00:00.000Z",
+    isVisible: true,
+    createdAt: "2026-12-07T08:00:00.000Z",
+    updatedAt: "2026-12-07T09:00:00.000Z",
+  };
+  const sampleComplaint = {
+    id: "9007199254740994",
+    bookingId: "5001",
+    reason: "Dịch vụ bị trễ 30 phút",
+    status: "RESOLVED" as const,
+    adminNote: "Đã xử lý thỏa đáng",
+    resolvedAt: "2026-12-07T10:30:00.000Z",
+    createdAt: "2026-12-07T09:30:00.000Z",
+    updatedAt: "2026-12-07T10:30:00.000Z",
+  };
+
+  // Decoders omit internal user IDs even if passed extra properties
+  const decodedReview = decodeCustomerReview({
+    ...sampleReview,
+    respondedBy: "30",
+  });
+  assert.equal(decodedReview.id, sampleReview.id);
+  assert.equal("respondedBy" in decodedReview, false);
+  assert.equal(decodedReview.providerResponse, sampleReview.providerResponse);
+  assert.equal(decodedReview.respondedAt, sampleReview.respondedAt);
+  assert.throws(() => decodeCustomerReview({ ...sampleReview, rating: 6 }));
+
+  const decodedComplaint = decodeCustomerComplaint({
+    ...sampleComplaint,
+    createdBy: "20",
+    resolvedBy: "1",
+  });
+  assert.equal(decodedComplaint.id, sampleComplaint.id);
+  assert.equal("createdBy" in decodedComplaint, false);
+  assert.equal("resolvedBy" in decodedComplaint, false);
+  assert.equal(decodedComplaint.adminNote, sampleComplaint.adminNote);
+  assert.equal(decodedComplaint.resolvedAt, sampleComplaint.resolvedAt);
+  assert.throws(() =>
+    decodeCustomerComplaint({ ...sampleComplaint, status: "UNKNOWN" }),
+  );
+
+  // Success paths + secret & internal user ID stripping across all 5 customer feedback routes
+  await withLiveBffHarness(
+    (call) => {
+      if (call.url.endsWith("/bookings/5001/reviews") && call.method === "POST") {
+        return Response.json(
+          {
+            ...sampleReview,
+            respondedBy: "30",
+            internalSecret: "MUST_STRIP",
+          },
+          { status: 201 },
+        );
+      }
+      if (call.url.endsWith("/reviews/mine")) {
+        return Response.json([
+          {
+            ...sampleReview,
+            respondedBy: "30",
+            internalSecret: "MUST_STRIP",
+          },
+        ]);
+      }
+      if (call.url.endsWith("/bookings/5001/complaints") && call.method === "POST") {
+        return Response.json(
+          {
+            ...sampleComplaint,
+            status: "OPEN",
+            adminNote: null,
+            resolvedAt: null,
+            createdBy: "20",
+            resolvedBy: null,
+            internalSecret: "MUST_STRIP",
+          },
+          { status: 201 },
+        );
+      }
+      if (call.url.endsWith("/complaints/mine")) {
+        return Response.json([
+          {
+            ...sampleComplaint,
+            createdBy: "20",
+            resolvedBy: "1",
+            internalSecret: "MUST_STRIP",
+          },
+        ]);
+      }
+      if (call.url.endsWith(`/complaints/mine/${sampleComplaint.id}`)) {
+        return Response.json({
+          ...sampleComplaint,
+          createdBy: "20",
+          resolvedBy: "1",
+          internalSecret: "MUST_STRIP",
+        });
+      }
+      throw new Error(`Unexpected upstream ${call.method} ${call.url}`);
+    },
+    async ({ api, upstreamCalls }) => {
+      const createdReview = await api.createBookingReview("5001", {
+        rating: 5,
+        comment: "  Dịch vụ rất tốt  ",
+      });
+      assert.equal(createdReview.id, sampleReview.id);
+      assert.equal("respondedBy" in createdReview, false);
+      assert.equal(
+        "internalSecret" in (createdReview as unknown as Record<string, unknown>),
+        false,
+      );
+
+      const reviews = await api.listMyReviews();
+      assert.equal(reviews.length, 1);
+      assert.equal("respondedBy" in reviews[0], false);
+      assert.equal(reviews[0].providerResponse, sampleReview.providerResponse);
+      assert.equal(reviews[0].respondedAt, sampleReview.respondedAt);
+
+      const createdComplaint = await api.createBookingComplaint("5001", {
+        reason: "  Dịch vụ bị trễ 30 phút  ",
+      });
+      assert.equal(createdComplaint.id, sampleComplaint.id);
+      assert.equal("createdBy" in createdComplaint, false);
+      assert.equal("resolvedBy" in createdComplaint, false);
+
+      const complaints = await api.listMyComplaints();
+      assert.equal(complaints.length, 1);
+      assert.equal("createdBy" in complaints[0], false);
+      assert.equal("resolvedBy" in complaints[0], false);
+      assert.equal(complaints[0].status, "RESOLVED");
+      assert.equal(complaints[0].adminNote, sampleComplaint.adminNote);
+
+      const detail = await api.getMyComplaintDetail(sampleComplaint.id);
+      assert.equal(detail.reason, sampleComplaint.reason);
+      assert.equal("createdBy" in detail, false);
+      assert.equal("resolvedBy" in detail, false);
+      assert.equal(detail.adminNote, sampleComplaint.adminNote);
+      assert.equal(upstreamCalls.length, 5);
+
+      // Client validation rejects invalid inputs before upstream
+      await assert.rejects(
+        () => api.createBookingReview("5001", { rating: 0 }),
+        (e: unknown) =>
+          e instanceof LiveBookingApiError && e.code === "INVALID_INPUT",
+      );
+      await assert.rejects(
+        () => api.createBookingComplaint("5001", { reason: "   " }),
+        (e: unknown) =>
+          e instanceof LiveBookingApiError && e.code === "INVALID_INPUT",
+      );
+      await assert.rejects(
+        () =>
+          api.createBookingComplaint("5001", {
+            reason: "x".repeat(2001),
+          }),
+        (e: unknown) =>
+          e instanceof LiveBookingApiError && e.code === "INVALID_INPUT",
+      );
+      assert.equal(upstreamCalls.length, 5);
+    },
+  );
+
+  // Error sanitization & uncertain classification for review/complaint mutations
+  const errorCases = [
+    {
+      name: "409 ALREADY_REVIEWED",
+      status: 409,
+      msg: "A review has already been submitted for this booking",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.createBookingReview("5001", { rating: 5 }),
+      expectedCode: "ALREADY_REVIEWED",
+      expectedOutcome: "definite-failure",
+    },
+    {
+      name: "409 REVIEW_BOOKING_NOT_COMPLETED",
+      status: 409,
+      msg: "Only completed bookings can be reviewed",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.createBookingReview("5001", { rating: 5 }),
+      expectedCode: "REVIEW_BOOKING_NOT_COMPLETED",
+      expectedOutcome: "definite-failure",
+    },
+    {
+      name: "409 COMPLAINT_BOOKING_INELIGIBLE",
+      status: 409,
+      msg: "A complaint cannot be created for a booking in PENDING_CONFIRMATION status",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.createBookingComplaint("5001", { reason: "Test" }),
+      expectedCode: "COMPLAINT_BOOKING_INELIGIBLE",
+      expectedOutcome: "definite-failure",
+    },
+    {
+      name: "409 ACTIVE_COMPLAINT_EXISTS",
+      status: 409,
+      msg: "An active complaint already exists for this booking",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.createBookingComplaint("5001", { reason: "Test" }),
+      expectedCode: "ACTIVE_COMPLAINT_EXISTS",
+      expectedOutcome: "definite-failure",
+    },
+    {
+      name: "404 COMPLAINT_NOT_FOUND",
+      status: 404,
+      msg: "Complaint not found",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.getMyComplaintDetail("999"),
+      expectedCode: "COMPLAINT_NOT_FOUND",
+      expectedOutcome: "definite-failure",
+    },
+    {
+      name: "503 POST review -> unknown outcome",
+      status: 503,
+      msg: "upstream secret db error",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.createBookingReview("5001", { rating: 5 }),
+      expectedCode: "SERVER_ERROR",
+      expectedOutcome: "unknown",
+    },
+    {
+      name: "503 POST complaint -> unknown outcome",
+      status: 503,
+      msg: "upstream secret db error",
+      run: (api: ReturnType<typeof createCustomerBookingApi>) =>
+        api.createBookingComplaint("5001", { reason: "Test" }),
+      expectedCode: "SERVER_ERROR",
+      expectedOutcome: "unknown",
+    },
+  ] as const;
+
+  for (const tc of errorCases) {
+    await withLiveBffHarness(
+      () => Response.json({ message: tc.msg }, { status: tc.status }),
+      async ({ api, upstreamCalls }) => {
+        await assert.rejects(
+          () => tc.run(api),
+          (e: unknown) =>
+            e instanceof LiveBookingApiError &&
+            e.code === tc.expectedCode &&
+            e.outcome === tc.expectedOutcome &&
+            !e.message.includes("secret"),
+        );
+        assert.equal(upstreamCalls.length, 1, tc.name);
+      },
+    );
+  }
 });

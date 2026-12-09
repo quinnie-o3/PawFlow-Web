@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import { formatMessage, vi } from "@/lib/locale";
+import { roleHome } from "@/features/session/model";
+import { useSession } from "@/features/session/SessionProvider";
 import {
   DEFAULT_STAFF_FILTERS,
   filterStaffBookings,
@@ -27,6 +29,10 @@ import StaffPermissionsDialog from "./StaffPermissionsDialog";
 import styles from "../staffBookings.module.css";
 
 export default function StaffBookingsPage() {
+  const sessionState = useSession();
+  const wrongRoleHomeHref = sessionState.session?.user
+    ? roleHome(sessionState.session.user.role)
+    : "/discover";
   const {
     boundary,
     staffName,
@@ -154,7 +160,7 @@ export default function StaffBookingsPage() {
         <section className={styles.statusCard} role="alert">
           <h2>{vi.staff.workspace.session.wrongRole}</h2>
           <div className={styles.inlineActions}>
-            <Link href="/" prefetch={false} className={styles.primaryLink}>
+            <Link href={wrongRoleHomeHref} prefetch={false} className={styles.primaryLink}>
               {vi.staff.workspace.session.goToHome}
             </Link>
             <Link

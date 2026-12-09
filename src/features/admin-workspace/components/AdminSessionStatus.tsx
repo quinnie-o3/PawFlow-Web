@@ -4,6 +4,8 @@ import Link from "next/link";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { vi } from "../../../lib/locale";
 import type { RoleSessionBoundaryDecision } from "../../../lib/auth/roleBoundary";
+import { roleHome } from "../../session/model";
+import { useSession } from "../../session/SessionProvider";
 import type { AdminForbiddenRoleState } from "../adminLiveCommon";
 import styles from "../admin.module.css";
 
@@ -23,6 +25,10 @@ export default function AdminSessionStatus({
   onRecheckForbiddenRole: () => void;
 }) {
   const t = vi.admin.workspace.session;
+  const sessionState = useSession();
+  const wrongRoleHomeHref = sessionState.session?.user
+    ? roleHome(sessionState.session.user.role)
+    : "/discover";
 
   if (boundary.mode === "session-pending") {
     return (
@@ -80,7 +86,7 @@ export default function AdminSessionStatus({
         <section className={styles.statusCard} role="alert">
           <h2>{t.wrongRole}</h2>
           <div className={styles.inlineActions}>
-            <Link href="/" prefetch={false} className={styles.primaryButton}>
+            <Link href={wrongRoleHomeHref} prefetch={false} className={styles.primaryButton}>
               {t.goToHome}
             </Link>
             <Link href="/security" prefetch={false} className={styles.linkButton}>

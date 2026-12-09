@@ -10,6 +10,7 @@ const tests = [
   "features/customer-booking/liveApi",
   "features/customer-booking/liveSubmission",
   "features/customer-booking/liveCancel",
+  "features/customer-booking/liveFeedback",
   "features/customer-booking/mockWorkspace",
   "lib/locale",
 ];

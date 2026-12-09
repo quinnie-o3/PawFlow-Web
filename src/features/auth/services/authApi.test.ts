@@ -64,7 +64,8 @@ test("login: request body matches LoginDto and carries turnstileToken in the JSO
   assert.equal(calls[0].init.credentials, undefined);
   assert.deepEqual(calls[0].body, { email: "a@example.com", password: "password1", turnstileToken: "tok-login" });
   const headers = calls[0].init.headers as Record<string, string>;
-  assert.deepEqual(Object.keys(headers).sort(), ["Accept", "Content-Type"], "token is not sent as a header");
+  assert.deepEqual(Object.keys(headers).sort(), ["Accept", "Content-Type", "X-Request-ID"], "token is not sent as a header; X-Request-ID is attached");
+  assert.match(headers["X-Request-ID"], /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/);
   assert.ok(!calls[0].url.includes("tok-login"), "token is not in the URL");
 });
 

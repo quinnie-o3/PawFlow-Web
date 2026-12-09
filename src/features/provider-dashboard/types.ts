@@ -49,6 +49,8 @@ export type MetricCardData = Readonly<{
   description: string;
   icon: MetricIconName;
   breakdown?: readonly MetricBreakdownItem[];
+  href?: string;
+  actionLabel?: string;
 }>;
 
 export type WeeklyStatusPoint = Readonly<{
@@ -71,6 +73,8 @@ export type LocalizedDssAlert = Readonly<{
   metric: string;
   threshold: string;
   recommendation: string;
+  href?: string;
+  actionLabel?: string;
 }>;
 
 export type DssAlertLookups = Readonly<{

@@ -89,7 +89,10 @@ test("buildDashboardMetricCards formats all 6 KPIs and handles null rate, null r
   assert.equal(full.find((c) => c.id === "cancellation-rate")?.value, "22,22%");
   assert.equal(full.find((c) => c.id === "popular-service")?.value, "Grooming toàn diện");
   assert.equal(full.find((c) => c.id === "returning-customers")?.value, "6");
-  assert.equal(full.find((c) => c.id === "average-rating")?.value, "4,67 / 5");
+  const ratingCard = full.find((c) => c.id === "average-rating");
+  assert.equal(ratingCard?.value, "4,67 / 5");
+  assert.equal(ratingCard?.href, "/dashboard/reviews");
+  assert.ok(ratingCard?.actionLabel && ratingCard.actionLabel.length > 0);
 
   const emptyMetrics = buildDashboardMetricCards(
     makeDashboard({
@@ -214,6 +217,41 @@ test("localizeDssAlert translates all 5 DSS codes to Vietnamese with dynamic con
 
   assert.match(localized[4].summary, /3,5/);
   assert.match(localized[4].summary, /4 đánh giá/);
+  assert.deepEqual(
+    localized.map((item) => item.href),
+    [
+      "/dashboard/availability",
+      "/dashboard/services",
+      "/dashboard/services",
+      "/dashboard/customers",
+      "/dashboard/reviews",
+    ],
+  );
+  for (const item of localized) {
+    assert.ok(item.actionLabel && item.actionLabel.length > 0);
+  }
+
+  // JS Date.toString() on PEAK_HOUR_DEMAND normalizes cleanly to DD/MM/YYYY without English leakage
+  const peakFromDateToString = localizeDssAlert(
+    {
+      code: "PEAK_HOUR_DEMAND",
+      severity: "WARNING",
+      message: "raw",
+      recommendation: "raw",
+      context: {
+        date: "Tue Nov 24 2026 00:00:00 GMT+0700 (Indochina Time)",
+        peakAcceptedBookings: 4,
+        totalAcceptedBookings: 5,
+        percentage: 80,
+      },
+    },
+    lookups,
+  );
+  assert.equal(peakFromDateToString.id, "PEAK_HOUR_DEMAND:2026-11-24");
+  assert.equal(peakFromDateToString.period, "24/11/2026");
+  assert.match(peakFromDateToString.summary, /24\/11\/2026/);
+  assert.ok(!peakFromDateToString.summary.includes("GMT"));
+  assert.ok(!peakFromDateToString.summary.includes("Indochina"));
 });
 
 test("buildPrioritySummary and buildBookingRequestsPreview derive live counts and newest pending ordering", () => {

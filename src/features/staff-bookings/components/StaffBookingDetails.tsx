@@ -241,6 +241,7 @@ export default function StaffBookingDetails({
                     value={draftState.reason}
                     readOnly
                     disabled
+                    maxLength={500}
                     rows={3}
                     placeholder={
                       activeAction === "reject"
@@ -436,6 +437,7 @@ export default function StaffBookingDetails({
                     <textarea
                       value={reasonValue}
                       disabled={busy || isUnknown || locked}
+                      maxLength={500}
                       rows={3}
                       placeholder={
                         activeAction === "reject"

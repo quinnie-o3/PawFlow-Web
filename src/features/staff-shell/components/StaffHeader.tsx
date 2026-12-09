@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Menu } from "lucide-react";
+import AccountMenu from "@/components/AccountMenu";
 import { useSession } from "@/features/session/SessionProvider";
 import StaffNavigation from "./StaffNavigation";
 import styles from "../staffShell.module.css";
@@ -40,9 +41,12 @@ export default function StaffHeader() {
     </Link>
     <div className={styles.desktopNavigation}><StaffNavigation label="Menu Staff" compact /></div>
     <div className={styles.headerActions}>
-      <span className={styles.identity}>{formatMessage(vi.staff.shell.staffIdentity, { name: staffName })}</span>
-      <Image src="/avatars/ngoc-mai.png" width={44} height={44} alt="" className={styles.avatar} />
-      <span className={styles.language} title={vi.staff.shell.header.languageUnavailable}>VI / EN</span>
+      <AccountMenu
+        role="PROVIDER_STAFF"
+        displayName={staffName}
+        showName
+        avatarSize={40}
+      />
       <details ref={menu} className={styles.mobileMenu}
         onBlur={(event) => {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
@@ -51,7 +55,7 @@ export default function StaffHeader() {
         }}
         onKeyDown={(event) => { if (event.key === "Escape" && menu.current?.open) { event.preventDefault(); closeMenu(); } }}>
         <summary aria-label={vi.staff.shell.header.openMenu}><Menu size={22} aria-hidden="true" /></summary>
-        <div className={styles.menuPanel}><p>{formatMessage(vi.staff.shell.mobileIdentity, { name: staffName, workspace: vi.staff.shell.workspaceLabel })}</p><StaffNavigation label={vi.staff.shell.header.compactMenu} onNavigate={closeMenu} /></div>
+        <div className={styles.menuPanel}><p>{formatMessage(vi.staff.shell.mobileIdentity, { name: staffName, workspace: vi.staff.shell.workspaceLabel })}</p><StaffNavigation label={vi.staff.shell.header.compactMenu} surface="panel" onNavigate={closeMenu} /></div>
       </details>
     </div>
   </header>;

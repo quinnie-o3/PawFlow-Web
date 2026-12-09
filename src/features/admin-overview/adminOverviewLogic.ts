@@ -27,7 +27,10 @@ export type AdminOverviewMetricCard = Readonly<{
 }>;
 
 export const ADMIN_OVERVIEW_QUEUE_LINKS = [
-  { href: "/admin/providers", label: vi.admin.labels.pendingFacilities },
+  {
+    href: "/admin/providers?status=PENDING",
+    label: vi.admin.labels.pendingFacilities,
+  },
   { href: "/admin/users", label: vi.admin.overview.live.queueUsers },
   { href: "/admin/categories", label: vi.admin.overview.live.queueCategories },
   {

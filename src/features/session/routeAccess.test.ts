@@ -10,6 +10,7 @@ import {
   hasValidBffSessionCookieValue,
   isProtectedPath,
   resolvePostLoginPath,
+  resolveRootDestination,
   sanitizeNextPath,
 } from "./routeAccess";
 import { config as proxyConfig, proxy } from "../../proxy";
@@ -19,7 +20,6 @@ const VALID_COOKIE = "a".repeat(43);
 
 test("route access policy classifies 100% of protected, public, and bypass routes accurately", () => {
   const protectedCases: Array<[string, BackendRole | null, boolean]> = [
-    ["/", null, true],
     ["/account", "CUSTOMER", false],
     ["/account/pets", "CUSTOMER", false],
     ["/bookings", "CUSTOMER", false],
@@ -34,9 +34,13 @@ test("route access policy classifies 100% of protected, public, and bypass route
     ["/dashboard/notifications", "PROVIDER_OWNER", false],
     ["/dashboard/notifications/details/7", "PROVIDER_OWNER", false],
     ["/dashboard/profile", "PROVIDER_OWNER", false],
+    ["/dashboard/reviews", "PROVIDER_OWNER", false],
     ["/dashboard/services", "PROVIDER_OWNER", false],
+    ["/dashboard/staff", "PROVIDER_OWNER", false],
     ["/staff", "PROVIDER_STAFF", false],
     ["/staff/bookings", "PROVIDER_STAFF", false],
+    ["/staff/profile", "PROVIDER_STAFF", false],
+    ["/staff/services", "PROVIDER_STAFF", false],
     ["/admin", "ADMIN", false],
     ["/admin/activity-logs", "ADMIN", false],
     ["/admin/categories", "ADMIN", false],
@@ -92,6 +96,10 @@ test("route access policy classifies 100% of protected, public, and bypass route
     assert.deepEqual(classifyRouteAccess(pathname), { kind: "bypass" });
     assert.equal(isProtectedPath(pathname), false, pathname);
   }
+
+  // Root `/` smart dispatcher is public-other (server page.tsx handles cookie-based dispatch)
+  assert.deepEqual(classifyRouteAccess("/"), { kind: "public-other" });
+  assert.equal(isProtectedPath("/"), false);
 
   // Shared public avatar is public-other; /staff/* prefix remains protected (PROD-01)
   assert.deepEqual(classifyRouteAccess("/avatars/ngoc-mai.png"), {
@@ -174,6 +182,7 @@ test("sanitizeNextPath blocks CWE-601 open redirects, traversal, loops, APIs, an
     ["/admin/users?status=ACTIVE&role=CUSTOMER", "/admin/users?status=ACTIVE&role=CUSTOMER"],
     ["/staff/bookings?tab=pending", "/staff/bookings?tab=pending"],
     ["/dashboard/bookings?from=2026-11-01&to=2026-11-30", "/dashboard/bookings?from=2026-11-01&to=2026-11-30"],
+    ["/dashboard/reviews?rating=5", "/dashboard/reviews?rating=5"],
     ["/account/pets", "/account/pets"],
     ["/bookings/42", "/bookings/42"],
     ["/notifications/12", "/notifications/12"],
@@ -196,6 +205,14 @@ test("resolvePostLoginPath enforces role compatibility and restricts discovery ?
   assert.equal(
     resolvePostLoginPath("PROVIDER_OWNER", "/dashboard/services?tab=active"),
     "/dashboard/services?tab=active",
+  );
+  assert.equal(
+    resolvePostLoginPath("PROVIDER_OWNER", "/dashboard/reviews?visibility=visible"),
+    "/dashboard/reviews?visibility=visible",
+  );
+  assert.equal(
+    resolvePostLoginPath("CUSTOMER", "/dashboard/reviews"),
+    "/account",
   );
   assert.equal(
     resolvePostLoginPath("PROVIDER_STAFF", "/staff/bookings?status=PENDING"),
@@ -284,6 +301,14 @@ test("buildLoginRedirectUrl preserves valid search params and omits ?next= for /
   assert.equal(buildLoginRedirectUrl("/login", ""), "/login");
 });
 
+test("resolveRootDestination dispatches guests and all 4 roles cleanly without 403", () => {
+  assert.equal(resolveRootDestination(null), "/discover");
+  assert.equal(resolveRootDestination("CUSTOMER"), "/discover");
+  assert.equal(resolveRootDestination("PROVIDER_OWNER"), "/dashboard");
+  assert.equal(resolveRootDestination("PROVIDER_STAFF"), "/staff/bookings");
+  assert.equal(resolveRootDestination("ADMIN"), "/admin");
+});
+
 test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fence, 503 R1 hide, 403 RBAC, and public allow", () => {
   // Pending on protected route -> wait without mounting children or redirecting
   assert.deepEqual(
@@ -309,7 +334,7 @@ test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fe
     { mode: "redirect-login", omitNext: false },
   );
 
-  // Anonymous on `/` -> redirect straight to /login without ?next=
+  // Anonymous on `/` -> allowed through to RootHomeRedirect / server page.tsx smart dispatcher
   assert.deepEqual(
     evaluateSessionGuard({
       pathname: "/",
@@ -318,7 +343,7 @@ test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fe
       hasPendingLogout: false,
       manualLogout: false,
     }),
-    { mode: "redirect-login", omitNext: true },
+    { mode: "allow" },
   );
 
   // In-flight manual logout -> pause without premature redirect or mounting children
@@ -402,6 +427,26 @@ test("evaluateSessionGuard enforces pending, unauthenticated redirect, logout fe
     }),
     { mode: "forbidden", homeHref: "/staff/bookings" },
   );
+  assert.deepEqual(
+    evaluateSessionGuard({
+      pathname: "/dashboard/reviews",
+      status: "authenticated",
+      user: { role: "CUSTOMER" },
+      hasPendingLogout: false,
+      manualLogout: false,
+    }),
+    { mode: "forbidden", homeHref: "/account" },
+  );
+  assert.deepEqual(
+    evaluateSessionGuard({
+      pathname: "/dashboard/reviews",
+      status: "authenticated",
+      user: { role: "PROVIDER_OWNER" },
+      hasPendingLogout: false,
+      manualLogout: false,
+    }),
+    { mode: "allow" },
+  );
 
   // Authorized role & /security -> allow
   assert.deepEqual(
@@ -460,18 +505,10 @@ test("Layer-1 src/proxy.ts redirects missing/malformed cookies with 307 + no-sto
     assert.equal(hasValidBffSessionCookieValue("short"), false);
     assert.equal(hasValidBffSessionCookieValue(""), false);
 
-    // `/` without cookie -> 307 straight to /login (no ?next=)
+    // `/` passes through Layer-1 proxy to server src/app/page.tsx smart dispatcher
     const rootRes = proxy(new NextRequest("http://localhost:3000/"));
-    assert.equal(rootRes.status, 307);
-    assert.equal(
-      rootRes.headers.get("location"),
-      "http://localhost:3000/login",
-    );
-    assert.equal(
-      rootRes.headers.get("cache-control"),
-      "private, no-store, max-age=0",
-    );
-    assert.equal(rootRes.headers.get("vary"), "Cookie");
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get("location"), null);
 
     // Protected route with query string & no cookie -> 307 preserving ?next=
     const adminRes = proxy(
@@ -566,25 +603,92 @@ test("Layer-1 src/proxy.ts redirects missing/malformed cookies with 307 + no-sto
     assert.equal(prodCookieInProd.status, 200);
     assert.equal(prodCookieInProd.headers.get("location"), null);
 
-    // Matcher explicitly targets protected prefixes and excludes public/API routes
-    assert.ok(proxyConfig.matcher.includes("/"));
-    assert.ok(proxyConfig.matcher.includes("/dashboard/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/staff/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/admin/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/account/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/bookings/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/notifications/:path*"));
-    assert.ok(proxyConfig.matcher.includes("/security/:path*"));
+    // Nonce CSP + Security Headers present on both next() and redirect() responses
+    const nextNonce = prodCookieInProd.headers.get("x-nonce");
+    assert.ok(nextNonce && nextNonce.length >= 22);
+    assert.ok(
+      prodCookieInProd.headers
+        .get("content-security-policy")
+        ?.includes(`'nonce-${nextNonce}'`),
+    );
     assert.equal(
-      proxyConfig.matcher.some(
-        (pattern) =>
-          pattern.includes("/api") ||
-          pattern.includes("/login") ||
-          pattern.includes("/discover") ||
-          pattern.includes("/avatars"),
-      ),
+      prodCookieInProd.headers.get("x-content-type-options"),
+      "nosniff",
+    );
+    assert.equal(prodCookieInProd.headers.get("x-frame-options"), "DENY");
+    assert.equal(
+      prodCookieInProd.headers.get("referrer-policy"),
+      "strict-origin-when-cross-origin",
+    );
+    assert.equal(
+      prodCookieInProd.headers.get("cross-origin-opener-policy"),
+      "same-origin",
+    );
+    assert.equal(
+      prodCookieInProd.headers.get("strict-transport-security"),
+      "max-age=31536000; includeSubDomains",
+    );
+
+    const redirectNonce = devCookieInProd.headers.get("x-nonce");
+    assert.ok(redirectNonce && redirectNonce !== nextNonce);
+    assert.ok(
+      devCookieInProd.headers
+        .get("content-security-policy")
+        ?.includes(`'nonce-${redirectNonce}'`),
+    );
+    assert.equal(
+      devCookieInProd.headers.get("strict-transport-security"),
+      "max-age=31536000; includeSubDomains",
+    );
+
+    // Production over local HTTP must omit HSTS and upgrade-insecure-requests
+    const prodHttpRes = proxy(new NextRequest("http://localhost:3000/discover"));
+    assert.equal(prodHttpRes.status, 200);
+    assert.equal(prodHttpRes.headers.get("strict-transport-security"), null);
+    assert.equal(
+      prodHttpRes.headers
+        .get("content-security-policy")
+        ?.includes("upgrade-insecure-requests"),
       false,
     );
+
+    // Matcher covers HTML document routes while excluding /api/*, /_next/*, SW, and static assets
+    assert.equal(proxyConfig.matcher.length, 1);
+    const matcherPattern = proxyConfig.matcher[0];
+    assert.ok(typeof matcherPattern === "string");
+    const regex = new RegExp(`^${matcherPattern.replace("^", "")}$`);
+    for (const shouldMatch of [
+      "/",
+      "/login",
+      "/register",
+      "/discover",
+      "/providers/7",
+      "/dashboard",
+      "/dashboard/bookings",
+      "/staff/bookings",
+      "/admin/users",
+      "/account/pets",
+      "/bookings/42",
+      "/notifications",
+      "/security",
+    ]) {
+      assert.equal(regex.test(shouldMatch), true, `matcher must match ${shouldMatch}`);
+    }
+    for (const shouldExclude of [
+      "/api/bff/session",
+      "/api/recovery/auth/forgot-password",
+      "/_next/static/chunks/app.js",
+      "/_next/image",
+      "/favicon.ico",
+      "/firebase-messaging-sw.js",
+      "/avatars/ngoc-mai.png",
+      "/logo.png",
+      "/dashboard/arc.svg",
+      "/styles.css",
+      "/bundle.js",
+    ]) {
+      assert.equal(regex.test(shouldExclude), false, `matcher must exclude ${shouldExclude}`);
+    }
   } finally {
     if (previousNodeEnv === undefined) delete envRecord.NODE_ENV;
     else envRecord.NODE_ENV = previousNodeEnv;

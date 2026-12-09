@@ -299,6 +299,31 @@ export const PROVIDER_API_ERROR_CODES: readonly ProviderApiErrorCode[] = [
   "UNKNOWN_ERROR",
 ] as const;
 
+export const PROVIDER_REVIEW_ERROR_CODES: readonly ProviderApiErrorCode[] = [
+  "PROVIDER_REVIEW_RESPOND_FORBIDDEN",
+  "REVIEW_NOT_FOUND",
+  "REVIEW_HIDDEN",
+  "REVIEW_ALREADY_RESPONDED",
+] as const;
+
+export const PROVIDER_PAYMENT_ERROR_CODES: readonly ProviderApiErrorCode[] = [
+  "PAYMENT_NOT_FOUND",
+  "PAYMENT_BOOKING_NOT_COMPLETED",
+  "PAYMENT_DUPLICATE",
+] as const;
+
+export const PROVIDER_STAFF_ERROR_CODES: readonly ProviderApiErrorCode[] = [
+  "PROVIDER_ALREADY_EXISTS",
+  "STAFF_NOT_FOUND",
+  "STAFF_USER_NOT_FOUND",
+  "USER_NOT_FOUND",
+  "STAFF_OWNER_SELF_FORBIDDEN",
+  "STAFF_USER_INACTIVE",
+  "STAFF_USER_NOT_CUSTOMER",
+  "STAFF_ALREADY_ASSIGNED",
+  "STAFF_ROLE_INCOMPATIBLE",
+] as const;
+
 const PROVIDER_ERROR_MESSAGES: Readonly<Record<ProviderApiErrorCode, string>> = {
   INVALID_INPUT: vi.provider.workspace.errors.INVALID_INPUT,
   INVALID_REQUEST: vi.provider.workspace.errors.INVALID_REQUEST,
@@ -318,6 +343,8 @@ const PROVIDER_ERROR_MESSAGES: Readonly<Record<ProviderApiErrorCode, string>> = 
     vi.provider.workspace.errors.PROVIDER_SUSPENDED_FORBIDDEN,
   PROVIDER_CONFIRM_FORBIDDEN:
     vi.provider.workspace.errors.PROVIDER_CONFIRM_FORBIDDEN,
+  PROVIDER_REVIEW_RESPOND_FORBIDDEN:
+    vi.provider.workspace.errors.PROVIDER_REVIEW_RESPOND_FORBIDDEN,
   STAFF_ASSOCIATION_REQUIRED:
     vi.provider.workspace.errors.STAFF_ASSOCIATION_REQUIRED,
   FORBIDDEN_ROLE: vi.provider.workspace.errors.FORBIDDEN_ROLE,
@@ -347,6 +374,24 @@ const PROVIDER_ERROR_MESSAGES: Readonly<Record<ProviderApiErrorCode, string>> = 
   BOOKING_NOT_CONFIRMED: vi.provider.workspace.errors.BOOKING_NOT_CONFIRMED,
   NO_RESERVED_CAPACITY: vi.provider.workspace.errors.NO_RESERVED_CAPACITY,
   NO_SHOW_TIME: vi.provider.workspace.errors.NO_SHOW_TIME,
+  REVIEW_NOT_FOUND: vi.provider.workspace.errors.REVIEW_NOT_FOUND,
+  REVIEW_HIDDEN: vi.provider.workspace.errors.REVIEW_HIDDEN,
+  REVIEW_ALREADY_RESPONDED:
+    vi.provider.workspace.errors.REVIEW_ALREADY_RESPONDED,
+  PAYMENT_NOT_FOUND: vi.provider.workspace.errors.PAYMENT_NOT_FOUND,
+  PAYMENT_BOOKING_NOT_COMPLETED:
+    vi.provider.workspace.errors.PAYMENT_BOOKING_NOT_COMPLETED,
+  PAYMENT_DUPLICATE: vi.provider.workspace.errors.PAYMENT_DUPLICATE,
+  PROVIDER_ALREADY_EXISTS: vi.provider.workspace.errors.PROVIDER_ALREADY_EXISTS,
+  STAFF_NOT_FOUND: vi.provider.workspace.errors.STAFF_NOT_FOUND,
+  STAFF_USER_NOT_FOUND: vi.provider.workspace.errors.STAFF_USER_NOT_FOUND,
+  USER_NOT_FOUND: vi.provider.workspace.errors.USER_NOT_FOUND,
+  STAFF_OWNER_SELF_FORBIDDEN:
+    vi.provider.workspace.errors.STAFF_OWNER_SELF_FORBIDDEN,
+  STAFF_USER_INACTIVE: vi.provider.workspace.errors.STAFF_USER_INACTIVE,
+  STAFF_USER_NOT_CUSTOMER: vi.provider.workspace.errors.STAFF_USER_NOT_CUSTOMER,
+  STAFF_ALREADY_ASSIGNED: vi.provider.workspace.errors.STAFF_ALREADY_ASSIGNED,
+  STAFF_ROLE_INCOMPATIBLE: vi.provider.workspace.errors.STAFF_ROLE_INCOMPATIBLE,
   RESOURCE_NOT_FOUND: vi.provider.workspace.errors.RESOURCE_NOT_FOUND,
   CONFLICT: vi.provider.workspace.errors.CONFLICT,
   RATE_LIMITED: vi.provider.workspace.errors.RATE_LIMITED,

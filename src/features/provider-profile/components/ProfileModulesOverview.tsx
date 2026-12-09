@@ -8,13 +8,16 @@ import { formatMessage, vi } from "@/lib/locale";
 import {
   classifyProviderError,
   listMyServices,
+  listProviderStaff,
   listWorkingHours,
   type ProviderApiErrorInfo,
   type ProviderService,
+  type ProviderStaffMember,
   type ProviderWorkingHour,
 } from "@/features/provider-workspace/liveApi";
 import { getProviderErrorMessage } from "@/features/provider-workspace/lifecycle";
 import {
+  formatProfileRating,
   summarizeLiveServices,
   summarizeLiveWorkingHours,
 } from "../profileLogic";
@@ -46,25 +49,43 @@ const EMPTY_HOURS_STATE: ScopedFetchState<ProviderWorkingHour[]> = {
   error: null,
 };
 
+const EMPTY_STAFF_STATE: ScopedFetchState<ProviderStaffMember[]> = {
+  identity: null,
+  nonce: -1,
+  status: null,
+  data: null,
+  error: null,
+};
+
 export default function ProfileModulesOverview({
   identity,
   enabled,
   hidePrivateData,
+  ratingAvg,
+  ratingCount,
 }: {
   identity: string | null;
   enabled: boolean;
   hidePrivateData: boolean;
+  ratingAvg?: string;
+  ratingCount?: number;
 }) {
   const [servicesNonce, setServicesNonce] = useState(0);
   const [hoursNonce, setHoursNonce] = useState(0);
+  const [staffNonce, setStaffNonce] = useState(0);
   const [servicesState, setServicesState] =
     useState<ScopedFetchState<ProviderService[]>>(EMPTY_SERVICES_STATE);
   const [hoursState, setHoursState] =
     useState<ScopedFetchState<ProviderWorkingHour[]>>(EMPTY_HOURS_STATE);
+  const [staffState, setStaffState] =
+    useState<ScopedFetchState<ProviderStaffMember[]>>(EMPTY_STAFF_STATE);
   const [servicesCooldownUntil, setServicesCooldownUntil] = useState<
     number | null
   >(null);
   const [hoursCooldownUntil, setHoursCooldownUntil] = useState<number | null>(
+    null,
+  );
+  const [staffCooldownUntil, setStaffCooldownUntil] = useState<number | null>(
     null,
   );
   const [nowMs, setNowMs] = useState(0);
@@ -72,6 +93,7 @@ export default function ProfileModulesOverview({
   const activeCooldownUntil = Math.max(
     servicesCooldownUntil ?? 0,
     hoursCooldownUntil ?? 0,
+    staffCooldownUntil ?? 0,
   );
 
   useEffect(() => {
@@ -96,8 +118,10 @@ export default function ProfileModulesOverview({
       if (cancelled) return;
       setServicesState(EMPTY_SERVICES_STATE);
       setHoursState(EMPTY_HOURS_STATE);
+      setStaffState(EMPTY_STAFF_STATE);
       setServicesCooldownUntil(null);
       setHoursCooldownUntil(null);
+      setStaffCooldownUntil(null);
     });
     return () => {
       cancelled = true;
@@ -184,6 +208,46 @@ export default function ProfileModulesOverview({
     };
   }, [enabled, hidePrivateData, identity, hoursNonce]);
 
+  useEffect(() => {
+    if (!enabled || hidePrivateData || !identity) return;
+    const controller = new AbortController();
+    const targetIdentity = identity;
+    const targetNonce = staffNonce;
+
+    listProviderStaff({ signal: controller.signal }).then(
+      (items) => {
+        if (controller.signal.aborted) return;
+        setStaffState({
+          identity: targetIdentity,
+          nonce: targetNonce,
+          status: "ready",
+          data: items,
+          error: null,
+        });
+      },
+      (err) => {
+        if (isRequestCancelled(err) || controller.signal.aborted) return;
+        const info = classifyProviderError(err, "list-staff");
+        if (info.retryAfterSeconds && info.retryAfterSeconds > 0) {
+          const now = Date.now();
+          setNowMs(now);
+          setStaffCooldownUntil(now + info.retryAfterSeconds * 1000);
+        }
+        setStaffState({
+          identity: targetIdentity,
+          nonce: targetNonce,
+          status: "error",
+          data: null,
+          error: info,
+        });
+      },
+    );
+
+    return () => {
+      controller.abort();
+    };
+  }, [enabled, hidePrivateData, identity, staffNonce]);
+
   if (hidePrivateData || !enabled || !identity) {
     return null;
   }
@@ -197,11 +261,28 @@ export default function ProfileModulesOverview({
     hoursCooldownUntil && hoursCooldownUntil > nowMs
       ? Math.ceil((hoursCooldownUntil - nowMs) / 1000)
       : 0;
+  const staffCooldown =
+    staffCooldownUntil && staffCooldownUntil > nowMs
+      ? Math.ceil((staffCooldownUntil - nowMs) / 1000)
+      : 0;
 
   const servicesFresh =
     servicesState.identity === identity && servicesState.nonce === servicesNonce;
   const hoursFresh =
     hoursState.identity === identity && hoursState.nonce === hoursNonce;
+  const staffFresh =
+    staffState.identity === identity && staffState.nonce === staffNonce;
+
+  const staffCounts =
+    staffFresh && staffState.status === "ready" && staffState.data
+      ? {
+          total: staffState.data.length,
+          active: staffState.data.filter((item) => item.status === "ACTIVE")
+            .length,
+          inactive: staffState.data.filter((item) => item.status === "INACTIVE")
+            .length,
+        }
+      : null;
 
   const servicesSummary =
     servicesFresh && servicesState.status === "ready" && servicesState.data
@@ -367,6 +448,83 @@ export default function ProfileModulesOverview({
               </>
             )
           )}
+        </section>
+
+        <section
+          className={`${styles.card} ${styles.moduleCard}`}
+          aria-labelledby="profile-reviews-title"
+        >
+          <div className={styles.sectionHeading}>
+            <h2 id="profile-reviews-title">{modulesLocale.reviewsTitle}</h2>
+            <Link
+              className={styles.outlineButton}
+              href="/dashboard/reviews"
+              prefetch={false}
+            >
+              {modulesLocale.reviewsLink}
+              <ArrowUpRight aria-hidden="true" size={14} />
+            </Link>
+          </div>
+          {ratingAvg !== undefined && ratingCount !== undefined && (
+            <div className={styles.moduleStats}>
+              <strong>{formatProfileRating(ratingAvg, ratingCount)}</strong>
+            </div>
+          )}
+          <p className={styles.help}>{modulesLocale.reviewsDescription}</p>
+        </section>
+
+        <section
+          className={`${styles.card} ${styles.moduleCard}`}
+          aria-labelledby="profile-staff-title"
+        >
+          <div className={styles.sectionHeading}>
+            <h2 id="profile-staff-title">{modulesLocale.staffTitle}</h2>
+            <Link
+              className={styles.outlineButton}
+              href="/dashboard/staff"
+              prefetch={false}
+            >
+              {modulesLocale.staffLink}
+              <ArrowUpRight aria-hidden="true" size={14} />
+            </Link>
+          </div>
+
+          {!staffFresh || staffState.status === null ? (
+            <p className={styles.help} role="status">
+              {modulesLocale.staffLoading}
+            </p>
+          ) : staffState.status === "error" ? (
+            <div className={styles.moduleError} role="alert">
+              <p>
+                {staffState.error
+                  ? getProviderErrorMessage(staffState.error, staffCooldown)
+                  : modulesLocale.staffError}
+              </p>
+              <button
+                type="button"
+                className={styles.outlineButton}
+                disabled={staffCooldown > 0}
+                onClick={() => setStaffNonce((current) => current + 1)}
+              >
+                <RefreshCw aria-hidden="true" size={14} />
+                {modulesLocale.retrySection}
+              </button>
+            </div>
+          ) : staffCounts && staffCounts.total === 0 ? (
+            <p className={styles.help}>{modulesLocale.staffEmpty}</p>
+          ) : (
+            staffCounts && (
+              <div className={styles.moduleStats}>
+                <strong>
+                  {formatMessage(modulesLocale.staffSummary, {
+                    active: staffCounts.active,
+                    inactive: staffCounts.inactive,
+                  })}
+                </strong>
+              </div>
+            )
+          )}
+          <p className={styles.help}>{modulesLocale.staffDescription}</p>
         </section>
       </div>
       <p className={styles.help}>{modulesLocale.liveHint}</p>

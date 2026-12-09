@@ -748,6 +748,14 @@ export function suggestSlotEndTime(
   return `${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}`;
 }
 
+export function isServiceAvailableForNewSlot(
+  service: ProviderService,
+): boolean {
+  return (
+    service.status === "ACTIVE" && service.category?.status !== "INACTIVE"
+  );
+}
+
 export function resolveSlotService(
   slot: Pick<ProviderAvailabilitySlot, "serviceId" | "service">,
   services: readonly ProviderService[],
@@ -948,11 +956,12 @@ export function validateSlotDraft(
 
   if (!draft.serviceId || !effectiveService) {
     errors.serviceId = vi.provider.availability.errors.invalidService;
-  } else if (
-    (!existing || draft.serviceId !== existing.serviceId) &&
-    effectiveService.status !== "ACTIVE"
-  ) {
-    errors.serviceId = vi.provider.availability.errors.inactiveService;
+  } else if (!existing || draft.serviceId !== existing.serviceId) {
+    if (effectiveService.status !== "ACTIVE") {
+      errors.serviceId = vi.provider.availability.errors.inactiveService;
+    } else if (selectedService?.category?.status === "INACTIVE") {
+      errors.serviceId = vi.provider.availability.errors.inactiveCategory;
+    }
   }
 
   const validDate = isValidCalendarDate(draft.slotDate);

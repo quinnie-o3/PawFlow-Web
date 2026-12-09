@@ -1,7 +1,8 @@
 .root { position: relative; display: flex; --bell-center: 22px; --caret-size: 14px; }
 
-.trigger { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--color-stone); box-shadow: var(--shadow-sm); cursor: pointer; }
+.trigger { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--color-stone); box-shadow: var(--shadow-sm); cursor: pointer; }
 .trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.badge { position: absolute; top: -4px; right: -4px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--accent-hover, #410075); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px #fff; pointer-events: none; font-variant-numeric: tabular-nums; }
 
 /* Anchored under the bell; --panel-shift (set from JS) keeps it inside the viewport on narrow screens. */
 .panel { position: absolute; top: calc(100% + 14px); right: calc(-1 * var(--panel-shift, 0px)); z-index: 40; width: min(560px, calc(100vw - 32px)); border: 1px solid var(--accent-soft); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-md); color: var(--text-primary); text-align: left; }
@@ -30,7 +31,8 @@
 .body { display: -webkit-box; overflow: hidden; color: var(--text-muted); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .time { grid-area: time; padding-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 18px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-.empty { padding: 32px 24px; color: var(--text-muted); font-size: 14px; text-align: center; }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 24px; color: var(--text-muted); font-size: 14px; text-align: center; }
+.retryLink { min-height: 36px; padding: 6px 14px; border: 1px solid var(--accent-soft); border-radius: 8px; background: var(--surface-primary); color: var(--accent-hover); font-size: 13px; font-weight: 600; cursor: pointer; }
 
 .viewAll { display: block; padding: 14px 24px; border-top: 1px solid var(--accent-soft); border-radius: 0 0 var(--radius-lg) var(--radius-lg); color: var(--accent); font-size: 14px; font-weight: 600; text-align: center; text-decoration: none; }
 .viewAll:hover { background: var(--surface-primary); color: var(--accent-hover); }

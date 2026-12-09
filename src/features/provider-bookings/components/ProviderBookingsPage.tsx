@@ -19,6 +19,7 @@ import {
   validateBookingDateFilter,
 } from "../bookingLogic";
 import type { ProviderBookingStatus } from "../../provider-workspace/liveApi";
+import { PAYMENT_STATUS_LABELS } from "../paymentLogic";
 import { useProviderBookings } from "../useProviderBookings";
 import BookingDetailsDialog from "./BookingDetailsDialog";
 import BookingStatusBadge from "./BookingStatusBadge";
@@ -368,6 +369,31 @@ export default function ProviderBookingsPage() {
                   </div>
                 )}
 
+                {vm.paymentsError && vm.listStatus === "ready" && (
+                  <div className={styles.warning} role="alert">
+                    <div className={styles.warningBody}>
+                      <p>{vi.provider.bookings.payment.loadErrorBanner}</p>
+                      <div className={styles.inlineActions}>
+                        <button
+                          type="button"
+                          className={styles.softButton}
+                          disabled={
+                            vm.paymentsReloading ||
+                            vm.cooldownSeconds > 0 ||
+                            sessionBoundary.lockActions
+                          }
+                          onClick={vm.retryPayments}
+                        >
+                          <RefreshCw aria-hidden="true" size={14} />
+                          {vm.paymentsReloading
+                            ? vi.provider.bookings.payment.reloading
+                            : vi.provider.bookings.payment.retryLoad}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {vm.listStatus === "loading" ? (
                   <div className={styles.stateBox} role="status" aria-busy="true">
                     <p>{vi.provider.bookings.list.loading}</p>
@@ -450,7 +476,28 @@ export default function ProviderBookingsPage() {
                                 <td>{formatBookingSlotRange(booking.slot)}</td>
                                 <td>{formatVndAmount(booking.bookedPrice)}</td>
                                 <td>
-                                  <BookingStatusBadge status={booking.status} />
+                                  <div className={styles.statusCell}>
+                                    <BookingStatusBadge status={booking.status} />
+                                    {booking.status === "COMPLETED" && (() => {
+                                      const payment =
+                                        vm.paymentsByBookingId[booking.id];
+                                      const statusKey =
+                                        payment?.paymentStatus ?? "UNPAID";
+                                      const cls =
+                                        statusKey === "PAID"
+                                          ? styles.paymentPaid
+                                          : statusKey === "FAILED"
+                                            ? styles.paymentFailed
+                                            : styles.paymentUnpaid;
+                                      return (
+                                        <span
+                                          className={`${styles.paymentBadge} ${cls}`}
+                                        >
+                                          {PAYMENT_STATUS_LABELS[statusKey]}
+                                        </span>
+                                      );
+                                    })()}
+                                  </div>
                                 </td>
                                 <td>
                                   <button
@@ -531,6 +578,20 @@ export default function ProviderBookingsPage() {
             void vm.submitAction(vm.selectedBookingId!, action, reason)
           }
           onReconcileUnknown={() => void vm.reconcileUnknown()}
+          payment={vm.paymentsByBookingId[vm.selectedBookingId] ?? null}
+          paymentLoadError={vm.paymentsError}
+          paymentPendingUnknown={vm.selectedPaymentPendingUnknown}
+          paymentBusy={vm.paymentSubmitting}
+          paymentReconciling={vm.paymentReconciling}
+          paymentSubmitError={vm.paymentSubmitError}
+          paymentFeedback={vm.paymentFeedback}
+          onSubmitPayment={(input) =>
+            void vm.submitPayment(vm.selectedBookingId!, input)
+          }
+          onReconcilePayment={() =>
+            void vm.reconcilePaymentUnknown(vm.selectedBookingId!)
+          }
+          onRetryPayments={vm.retryPayments}
           onClose={vm.closeBooking}
         />
       )}

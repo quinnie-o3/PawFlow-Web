@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { vi } from "@/lib/locale";
 import type { ProviderApiErrorInfo } from "../../provider-workspace/liveApi";
@@ -94,14 +95,26 @@ export default function OperationalAlerts({
               <p className="mt-2 text-[12px] leading-[17px] text-[var(--text-secondary)]">
                 {alert.summary}
               </p>
-              <button
-                type="button"
-                onClick={() => setSelectedId(alert.id)}
-                className={`${styles.alertAction} mt-3 inline-flex cursor-pointer items-center gap-1 text-[var(--accent-hover)]`}
-              >
-                {vi.provider.dashboard.alerts.viewData}{" "}
-                <LinkIcon small className="h-3.5 w-3.5" />
-              </button>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(alert.id)}
+                  className={`${styles.alertAction} inline-flex cursor-pointer items-center gap-1 text-[var(--accent-hover)]`}
+                >
+                  {vi.provider.dashboard.alerts.viewData}{" "}
+                  <LinkIcon small className="h-3.5 w-3.5" />
+                </button>
+                {alert.href && alert.actionLabel && (
+                  <Link
+                    href={alert.href}
+                    prefetch={false}
+                    className={`${styles.alertAction} inline-flex items-center gap-1 text-[var(--accent-hover)] underline underline-offset-4`}
+                  >
+                    {alert.actionLabel}{" "}
+                    <LinkIcon small className="h-3.5 w-3.5" />
+                  </Link>
+                )}
+              </div>
             </article>
           ))}
           {alerts.length === 0 && (
@@ -160,6 +173,18 @@ export default function OperationalAlerts({
           <p className="mt-4 text-[12px] leading-[18px] text-[var(--text-muted)]">
             {vi.provider.dashboard.alerts.periodNote}
           </p>
+          {selected.href && selected.actionLabel && (
+            <div className="mt-4">
+              <Link
+                href={selected.href}
+                prefetch={false}
+                className={`${styles.alertAction} inline-flex items-center gap-1 text-[var(--accent-hover)] underline underline-offset-4`}
+              >
+                {selected.actionLabel}{" "}
+                <LinkIcon small className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          )}
         </ProviderWorkspaceDialog>
       )}
     </section>

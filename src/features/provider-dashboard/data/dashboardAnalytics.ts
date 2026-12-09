@@ -1,6 +1,7 @@
 import { formatMessage, vi } from "../../../lib/locale";
 import {
   isValidCalendarDate,
+  normalizeDssCalendarDate,
   type ProviderBooking,
   type ProviderDashboard,
   type ProviderDssAlert,
@@ -68,7 +69,8 @@ export function validateDashboardDateRange(range: DateRange): string | null {
 }
 
 export function formatDate(date: string): string {
-  return formatCalendarDate(date);
+  const normalized = normalizeDssCalendarDate(date);
+  return formatCalendarDate(normalized ?? date);
 }
 
 export function formatShortDayMonth(date: string): string {
@@ -224,6 +226,8 @@ export function buildDashboardMetricCards(
       icon: "chart",
       value: ratingValue,
       description: ratingDescription,
+      href: "/dashboard/reviews",
+      actionLabel: m.viewReviewsLink,
     },
   ];
 }
@@ -279,10 +283,12 @@ export function localizeDssAlert(
   switch (alert.code) {
     case "PEAK_HOUR_DEMAND": {
       const copy = alertsLocale.codes.PEAK_HOUR_DEMAND;
-      const dateLabel = formatDate(alert.context.date);
+      const normalizedDate =
+        normalizeDssCalendarDate(alert.context.date) ?? alert.context.date;
+      const dateLabel = formatDate(normalizedDate);
       const percentage = formatViNumber(alert.context.percentage, 2);
       return {
-        id: `PEAK_HOUR_DEMAND:${alert.context.date}`,
+        id: `PEAK_HOUR_DEMAND:${normalizedDate}`,
         code: alert.code,
         severity: alert.severity,
         severityLabel,
@@ -302,6 +308,8 @@ export function localizeDssAlert(
         }),
         threshold: copy.threshold,
         recommendation: copy.recommendation,
+        href: "/dashboard/availability",
+        actionLabel: copy.actionLabel,
       };
     }
 
@@ -335,6 +343,8 @@ export function localizeDssAlert(
         }),
         threshold: copy.threshold,
         recommendation: copy.recommendation,
+        href: "/dashboard/services",
+        actionLabel: copy.actionLabel,
       };
     }
 
@@ -366,6 +376,8 @@ export function localizeDssAlert(
         }),
         threshold: copy.threshold,
         recommendation: copy.recommendation,
+        href: "/dashboard/services",
+        actionLabel: copy.actionLabel,
       };
     }
 
@@ -396,6 +408,8 @@ export function localizeDssAlert(
         }),
         threshold: copy.threshold,
         recommendation: copy.recommendation,
+        href: "/dashboard/customers",
+        actionLabel: copy.actionLabel,
       };
     }
 
@@ -424,6 +438,8 @@ export function localizeDssAlert(
         }),
         threshold: copy.threshold,
         recommendation: copy.recommendation,
+        href: "/dashboard/reviews",
+        actionLabel: copy.actionLabel,
       };
     }
   }

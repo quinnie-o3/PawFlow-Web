@@ -45,6 +45,64 @@ export const PROVIDER_BOOKING_STATUSES = [
 ] as const;
 export type ProviderBookingStatus = (typeof PROVIDER_BOOKING_STATUSES)[number];
 
+export const PROVIDER_PAYMENT_STATUSES = ["UNPAID", "PAID", "FAILED"] as const;
+export type ProviderPaymentStatus = (typeof PROVIDER_PAYMENT_STATUSES)[number];
+
+export const PROVIDER_PAYMENT_METHODS = [
+  "CASH",
+  "QR",
+  "BANK_TRANSFER",
+  "OTHER",
+] as const;
+export type ProviderPaymentMethod = (typeof PROVIDER_PAYMENT_METHODS)[number];
+
+export const PROVIDER_STAFF_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type ProviderStaffStatus = (typeof PROVIDER_STAFF_STATUSES)[number];
+
+export type ProviderPayment = Readonly<{
+  id: string;
+  bookingId: string;
+  /** NUMERIC(12,2) serialized as a string. */
+  amount: string;
+  method: ProviderPaymentMethod | null;
+  paymentStatus: ProviderPaymentStatus;
+  paidAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type UpsertProviderPaymentInput = Readonly<{
+  paymentStatus: ProviderPaymentStatus;
+  method?: ProviderPaymentMethod | null;
+}>;
+
+export type CreateProviderProfileInput = Readonly<{
+  businessName: string;
+  address: string;
+  phone?: string;
+  description?: string;
+}>;
+
+export type ProviderStaffMember = Readonly<{
+  id: string;
+  providerId: string;
+  userId: string;
+  position: string | null;
+  status: ProviderStaffStatus;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type CreateProviderStaffInput = Readonly<{
+  userId: string;
+  position?: string | null;
+}>;
+
+export type UpdateProviderStaffInput = Readonly<{
+  position?: string | null;
+  status?: ProviderStaffStatus;
+}>;
+
 export const DSS_ALERT_CODES = [
   "PEAK_HOUR_DEMAND",
   "HIGH_SERVICE_CANCELLATION",
@@ -374,7 +432,97 @@ export type ProviderDashboardQuery = Readonly<{
   to: string;
 }>;
 
+export const PROVIDER_REVIEW_VISIBILITY_FILTERS = [
+  "all",
+  "visible",
+  "hidden",
+] as const;
+export type ProviderReviewVisibilityFilter =
+  (typeof PROVIDER_REVIEW_VISIBILITY_FILTERS)[number];
+
+export const PROVIDER_REVIEW_RESPONDED_FILTERS = [
+  "all",
+  "responded",
+  "unresponded",
+] as const;
+export type ProviderReviewRespondedFilter =
+  (typeof PROVIDER_REVIEW_RESPONDED_FILTERS)[number];
+
+export const PROVIDER_REVIEW_SORTS = [
+  "newest",
+  "oldest",
+  "rating_desc",
+  "rating_asc",
+] as const;
+export type ProviderReviewSort = (typeof PROVIDER_REVIEW_SORTS)[number];
+
+export const PROVIDER_REVIEW_RESPONSE_MAX_LENGTH = 1000;
+
+export type ProviderReviewListQuery = Readonly<{
+  page?: number;
+  limit?: number;
+  maxId?: string;
+  rating?: number;
+  visibility?: ProviderReviewVisibilityFilter;
+  responded?: ProviderReviewRespondedFilter;
+  sort?: ProviderReviewSort;
+}>;
+
+export type ProviderReviewResponder = Readonly<{
+  id: string;
+  fullName: string;
+}>;
+
+export type ProviderReviewResponse = Readonly<{
+  text: string;
+  respondedAt: string;
+  respondedBy: ProviderReviewResponder | null;
+}>;
+
+export type ProviderReview = Readonly<{
+  id: string;
+  rating: number;
+  comment: string | null;
+  isVisible: boolean;
+  createdAt: string;
+  booking: Readonly<{
+    id: string;
+    service: Readonly<{ id: string; name: string }>;
+    slot: Readonly<{ slotDate: string; startTime: string }>;
+  }>;
+  customer: Readonly<{ fullName: string }>;
+  response: ProviderReviewResponse | null;
+}>;
+
+export type ProviderReviewListMeta = Readonly<{
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}>;
+
+export type ProviderReviewListEcho = Readonly<{
+  rating: number | null;
+  visibility: ProviderReviewVisibilityFilter;
+  responded: ProviderReviewRespondedFilter;
+  sort: ProviderReviewSort;
+  maxId: string | null;
+}>;
+
+export type ProviderReviewListPage = Readonly<{
+  items: readonly ProviderReview[];
+  meta: ProviderReviewListMeta;
+  query: ProviderReviewListEcho;
+}>;
+
+export type CreateProviderReviewResponseInput = Readonly<{
+  text: string;
+}>;
+
 export type ProviderWorkspaceOperation =
+  | "create-profile"
   | "get-profile"
   | "update-profile"
   | "list-working-hours"
@@ -398,7 +546,17 @@ export type ProviderWorkspaceOperation =
   | "reject-booking"
   | "complete-booking"
   | "no-show-booking"
-  | "get-dashboard";
+  | "list-payments"
+  | "get-payment"
+  | "upsert-payment"
+  | "list-staff"
+  | "get-staff"
+  | "add-staff"
+  | "update-staff"
+  | "deactivate-staff"
+  | "get-dashboard"
+  | "list-reviews"
+  | "respond-review";
 
 export type ProviderApiOutcome =
   | "definite-failure"
@@ -433,6 +591,7 @@ export type ProviderApiErrorCode =
   | "PROVIDER_REJECTED_FORBIDDEN"
   | "PROVIDER_SUSPENDED_FORBIDDEN"
   | "PROVIDER_CONFIRM_FORBIDDEN"
+  | "PROVIDER_REVIEW_RESPOND_FORBIDDEN"
   | "STAFF_ASSOCIATION_REQUIRED"
   | "FORBIDDEN_ROLE"
   | "WORKING_HOUR_NOT_FOUND"
@@ -456,6 +615,21 @@ export type ProviderApiErrorCode =
   | "BOOKING_NOT_CONFIRMED"
   | "NO_RESERVED_CAPACITY"
   | "NO_SHOW_TIME"
+  | "REVIEW_NOT_FOUND"
+  | "REVIEW_HIDDEN"
+  | "REVIEW_ALREADY_RESPONDED"
+  | "PAYMENT_NOT_FOUND"
+  | "PAYMENT_BOOKING_NOT_COMPLETED"
+  | "PAYMENT_DUPLICATE"
+  | "PROVIDER_ALREADY_EXISTS"
+  | "STAFF_NOT_FOUND"
+  | "STAFF_USER_NOT_FOUND"
+  | "USER_NOT_FOUND"
+  | "STAFF_OWNER_SELF_FORBIDDEN"
+  | "STAFF_USER_INACTIVE"
+  | "STAFF_USER_NOT_CUSTOMER"
+  | "STAFF_ALREADY_ASSIGNED"
+  | "STAFF_ROLE_INCOMPATIBLE"
   | "RESOURCE_NOT_FOUND"
   | "CONFLICT"
   | "RATE_LIMITED"
@@ -474,6 +648,7 @@ export type ProviderApiErrorInfo = Readonly<{
   retryAfterSeconds: number | null;
   /** Caller should reload authoritative server state via GET rather than auto-retrying mutations. */
   shouldReconcile: boolean;
+  correlationId?: string | null;
 }>;
 
 export class ProviderWorkspaceApiError extends Error {
@@ -483,6 +658,7 @@ export class ProviderWorkspaceApiError extends Error {
   readonly status: number | null;
   readonly retryAfterSeconds: number | null;
   readonly shouldReconcile: boolean;
+  readonly correlationId: string | null;
   readonly causeError: unknown;
 
   constructor(info: ProviderApiErrorInfo, causeError?: unknown) {
@@ -494,6 +670,9 @@ export class ProviderWorkspaceApiError extends Error {
     this.status = info.status;
     this.retryAfterSeconds = info.retryAfterSeconds;
     this.shouldReconcile = info.shouldReconcile;
+    this.correlationId =
+      info.correlationId ??
+      (causeError instanceof ApiError ? causeError.correlationId : null);
     this.causeError = causeError;
   }
 }
@@ -515,7 +694,15 @@ const APPROVAL_STATUS_SET = new Set<string>(PROVIDER_APPROVAL_STATUSES);
 const SERVICE_STATUS_SET = new Set<string>(PROVIDER_SERVICE_STATUSES);
 const SLOT_STATUS_SET = new Set<string>(PROVIDER_SLOT_STATUSES);
 const BOOKING_STATUS_SET = new Set<string>(PROVIDER_BOOKING_STATUSES);
+const PAYMENT_STATUS_SET = new Set<string>(PROVIDER_PAYMENT_STATUSES);
+const PAYMENT_METHOD_SET = new Set<string>(PROVIDER_PAYMENT_METHODS);
+const STAFF_STATUS_SET = new Set<string>(PROVIDER_STAFF_STATUSES);
 const ALERT_SEVERITY_SET = new Set<string>(DSS_ALERT_SEVERITIES);
+const REVIEW_VISIBILITY_SET = new Set<string>(
+  PROVIDER_REVIEW_VISIBILITY_FILTERS,
+);
+const REVIEW_RESPONDED_SET = new Set<string>(PROVIDER_REVIEW_RESPONDED_FILTERS);
+const REVIEW_SORT_SET = new Set<string>(PROVIDER_REVIEW_SORTS);
 
 const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -550,6 +737,7 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
   "PROVIDER_REJECTED_FORBIDDEN",
   "PROVIDER_SUSPENDED_FORBIDDEN",
   "PROVIDER_CONFIRM_FORBIDDEN",
+  "PROVIDER_REVIEW_RESPOND_FORBIDDEN",
   "STAFF_ASSOCIATION_REQUIRED",
   "FORBIDDEN_ROLE",
   "WORKING_HOUR_NOT_FOUND",
@@ -573,6 +761,21 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
   "BOOKING_NOT_CONFIRMED",
   "NO_RESERVED_CAPACITY",
   "NO_SHOW_TIME",
+  "REVIEW_NOT_FOUND",
+  "REVIEW_HIDDEN",
+  "REVIEW_ALREADY_RESPONDED",
+  "PAYMENT_NOT_FOUND",
+  "PAYMENT_BOOKING_NOT_COMPLETED",
+  "PAYMENT_DUPLICATE",
+  "PROVIDER_ALREADY_EXISTS",
+  "STAFF_NOT_FOUND",
+  "STAFF_USER_NOT_FOUND",
+  "USER_NOT_FOUND",
+  "STAFF_OWNER_SELF_FORBIDDEN",
+  "STAFF_USER_INACTIVE",
+  "STAFF_USER_NOT_CUSTOMER",
+  "STAFF_ALREADY_ASSIGNED",
+  "STAFF_ROLE_INCOMPATIBLE",
   "RESOURCE_NOT_FOUND",
   "CONFLICT",
   "RATE_LIMITED",
@@ -585,6 +788,7 @@ const KNOWN_ERROR_CODES = new Set<ProviderApiErrorCode>([
 ]);
 
 const MUTATION_OPERATIONS = new Set<ProviderWorkspaceOperation>([
+  "create-profile",
   "update-profile",
   "create-working-hour",
   "update-working-hour",
@@ -599,6 +803,11 @@ const MUTATION_OPERATIONS = new Set<ProviderWorkspaceOperation>([
   "reject-booking",
   "complete-booking",
   "no-show-booking",
+  "upsert-payment",
+  "add-staff",
+  "update-staff",
+  "deactivate-staff",
+  "respond-review",
 ]);
 
 function invalidResponse(status: number | null = null): ApiError {
@@ -709,26 +918,79 @@ function asCalendarDate(value: unknown): string {
   return value;
 }
 
+const JS_DATE_TO_STRING_PATTERN =
+  /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT([+-])(\d{2})(\d{2})(?: \([^)]*\))?$/;
+
+const EN_MONTH_TO_MM: Readonly<Record<string, string>> = {
+  Jan: "01",
+  Feb: "02",
+  Mar: "03",
+  Apr: "04",
+  May: "05",
+  Jun: "06",
+  Jul: "07",
+  Aug: "08",
+  Sep: "09",
+  Oct: "10",
+  Nov: "11",
+  Dec: "12",
+};
+
 /**
- * Normalizes PEAK_HOUR_DEMAND.context.date from either YYYY-MM-DD or a
- * node-postgres raw DATE ISO timestamp (e.g. "2026-11-23T17:00:00.000Z"
- * under TZ=Asia/Ho_Chi_Minh or "2026-11-24T00:00:00.000Z" under TZ=UTC)
- * into a validated YYYY-MM-DD calendar date in Asia/Ho_Chi_Minh.
+ * Normalizes PEAK_HOUR_DEMAND.context.date from YYYY-MM-DD, a node-postgres
+ * raw DATE ISO timestamp (e.g. "2026-11-23T17:00:00.000Z" under TZ=Asia/Ho_Chi_Minh
+ * or "2026-11-24T00:00:00.000Z" under TZ=UTC), or a JS Date.toString() string
+ * (e.g. "Tue Nov 24 2026 00:00:00 GMT+0700 (Indochina Time)") into a validated
+ * YYYY-MM-DD calendar date in Asia/Ho_Chi_Minh. Rejects non-existent calendar
+ * dates (e.g. 2026-02-30) that Date.parse would silently roll over.
  */
-function asDssCalendarDate(value: unknown): string {
+export function normalizeDssCalendarDate(value: unknown): string | null {
   if (isValidCalendarDate(value)) return value;
-  const s = asString(value);
-  if (!ISO_TIMESTAMP_PATTERN.test(s)) throw invalidResponse();
-  const parsedMs = Date.parse(s);
-  if (!Number.isFinite(parsedMs)) throw invalidResponse();
-  // Reject non-existent calendar dates (e.g. 2026-02-30T00:00:00.000Z) that Date.parse silently rolls over.
-  if (!isValidCalendarDate(s.slice(0, 10))) throw invalidResponse();
+  if (typeof value !== "string") return null;
+
+  let isoCandidate: string | null = null;
+  if (ISO_TIMESTAMP_PATTERN.test(value)) {
+    // Reject non-existent calendar dates (e.g. 2026-02-30T00:00:00.000Z) that Date.parse silently rolls over.
+    if (!isValidCalendarDate(value.slice(0, 10))) return null;
+    isoCandidate = value;
+  } else {
+    const match = JS_DATE_TO_STRING_PATTERN.exec(value);
+    if (!match) return null;
+    const [, monthName, day, year, hour, minute, second, sign, tzH, tzM] = match;
+    const month = EN_MONTH_TO_MM[monthName];
+    const hourNum = Number(hour);
+    const minuteNum = Number(minute);
+    const secondNum = Number(second);
+    const offsetHour = Number(tzH);
+    const offsetMinute = Number(tzM);
+    if (
+      !month ||
+      hourNum > 23 ||
+      minuteNum > 59 ||
+      secondNum > 59 ||
+      offsetHour > 14 ||
+      offsetMinute > 59
+    ) {
+      return null;
+    }
+    const rawDate = `${year}-${month}-${day}`;
+    if (!isValidCalendarDate(rawDate)) return null;
+    isoCandidate = `${rawDate}T${hour}:${minute}:${second}${sign}${tzH}:${tzM}`;
+  }
+
+  const parsedMs = Date.parse(isoCandidate);
+  if (!Number.isFinite(parsedMs)) return null;
   const parts = VIETNAM_DATE_FORMATTER.formatToParts(new Date(parsedMs));
   const year = parts.find((part) => part.type === "year")?.value ?? "";
   const month = parts.find((part) => part.type === "month")?.value ?? "";
   const day = parts.find((part) => part.type === "day")?.value ?? "";
   const calendarDate = `${year}-${month}-${day}`;
-  if (!isValidCalendarDate(calendarDate)) throw invalidResponse();
+  return isValidCalendarDate(calendarDate) ? calendarDate : null;
+}
+
+function asDssCalendarDate(value: unknown): string {
+  const calendarDate = normalizeDssCalendarDate(value);
+  if (calendarDate === null) throw invalidResponse();
   return calendarDate;
 }
 
@@ -1324,6 +1586,271 @@ export function decodeProviderDashboard(
   };
 }
 
+export function normalizeProviderReviewResponseText(raw: string): string {
+  return raw.replace(/\r\n?/g, "\n").trim();
+}
+
+export function countUnicodeCodePoints(value: string): number {
+  return Array.from(value).length;
+}
+
+export function buildProviderReviewsQueryString(
+  query: ProviderReviewListQuery = {},
+):
+  | Readonly<{ ok: true; wire: string }>
+  | Readonly<{ ok: false; code: "INVALID_QUERY" }> {
+  const params = new URLSearchParams();
+
+  if (query.page !== undefined) {
+    if (
+      typeof query.page !== "number" ||
+      !Number.isSafeInteger(query.page) ||
+      query.page < 1 ||
+      query.page > 1000
+    ) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("page", String(query.page));
+  }
+
+  if (query.limit !== undefined) {
+    if (
+      typeof query.limit !== "number" ||
+      !Number.isSafeInteger(query.limit) ||
+      query.limit < 1 ||
+      query.limit > 50
+    ) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("limit", String(query.limit));
+  }
+
+  if (query.maxId !== undefined) {
+    if (!validId(query.maxId)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("maxId", query.maxId);
+  }
+
+  if (query.rating !== undefined) {
+    if (
+      typeof query.rating !== "number" ||
+      !Number.isSafeInteger(query.rating) ||
+      query.rating < 1 ||
+      query.rating > 5
+    ) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("rating", String(query.rating));
+  }
+
+  if (query.visibility !== undefined) {
+    if (!REVIEW_VISIBILITY_SET.has(query.visibility)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("visibility", query.visibility);
+  }
+
+  if (query.responded !== undefined) {
+    if (!REVIEW_RESPONDED_SET.has(query.responded)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("responded", query.responded);
+  }
+
+  if (query.sort !== undefined) {
+    if (!REVIEW_SORT_SET.has(query.sort)) {
+      return { ok: false, code: "INVALID_QUERY" };
+    }
+    params.set("sort", query.sort);
+  }
+
+  return { ok: true, wire: params.toString() };
+}
+
+export function decodeProviderReview(
+  value: unknown,
+  expectedId?: string,
+): ProviderReview {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) throw invalidResponse();
+  const booking = asObject(o.booking);
+  const service = asObject(booking.service);
+  const slot = asObject(booking.slot);
+  const customer = asObject(o.customer);
+
+  let response: ProviderReviewResponse | null = null;
+  if (o.response !== null) {
+    const r = asObject(o.response);
+    const text = asString(r.text);
+    if (!text.trim()) throw invalidResponse();
+    let respondedBy: ProviderReviewResponder | null = null;
+    if (r.respondedBy !== null) {
+      const rb = asObject(r.respondedBy);
+      respondedBy = {
+        id: asId(rb.id),
+        fullName: asString(rb.fullName),
+      };
+    }
+    response = {
+      text,
+      respondedAt: asIsoTimestamp(r.respondedAt),
+      respondedBy,
+    };
+  }
+
+  return {
+    id,
+    rating: asInt(o.rating, 1, 5),
+    comment: asNullableString(o.comment),
+    isVisible: asBoolean(o.isVisible),
+    createdAt: asIsoTimestamp(o.createdAt),
+    booking: {
+      id: asId(booking.id),
+      service: {
+        id: asId(service.id),
+        name: asString(service.name),
+      },
+      slot: {
+        slotDate: asCalendarDate(slot.slotDate),
+        startTime: asTimeOfDayFlexible(slot.startTime),
+      },
+    },
+    customer: {
+      fullName: asString(customer.fullName),
+    },
+    response,
+  };
+}
+
+export function decodeProviderReviewPage(
+  value: unknown,
+): ProviderReviewListPage {
+  const o = asObject(value);
+  if (!Array.isArray(o.items)) throw invalidResponse();
+  const items = o.items.map((item) => decodeProviderReview(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  const m = asObject(o.meta);
+  const page = asInt(m.page, 1, 1000);
+  const limit = asInt(m.limit, 1, 50);
+  const totalItems = asInt(m.totalItems, 0);
+  const totalPages = asInt(m.totalPages, 0);
+  const hasNextPage = asBoolean(m.hasNextPage);
+  const hasPreviousPage = asBoolean(m.hasPreviousPage);
+  if (
+    totalPages !== Math.ceil(totalItems / limit) ||
+    hasNextPage !== (page < totalPages) ||
+    hasPreviousPage !== (page > 1) ||
+    items.length > limit
+  ) {
+    throw invalidResponse();
+  }
+
+  const q = asObject(o.query);
+  const rating = q.rating === null ? null : asInt(q.rating, 1, 5);
+  const visibilityStr = asString(q.visibility);
+  if (!REVIEW_VISIBILITY_SET.has(visibilityStr)) throw invalidResponse();
+  const respondedStr = asString(q.responded);
+  if (!REVIEW_RESPONDED_SET.has(respondedStr)) throw invalidResponse();
+  const sortStr = asString(q.sort);
+  if (!REVIEW_SORT_SET.has(sortStr)) throw invalidResponse();
+  const maxId = q.maxId === null ? null : asId(q.maxId);
+
+  return {
+    items,
+    meta: {
+      page,
+      limit,
+      totalItems,
+      totalPages,
+      hasNextPage,
+      hasPreviousPage,
+    },
+    query: {
+      rating,
+      visibility: visibilityStr as ProviderReviewVisibilityFilter,
+      responded: respondedStr as ProviderReviewRespondedFilter,
+      sort: sortStr as ProviderReviewSort,
+      maxId,
+    },
+  };
+}
+
+export function decodeProviderPayment(
+  value: unknown,
+  expectedBookingId?: string,
+): ProviderPayment {
+  const o = asObject(value);
+  const id = asId(o.id);
+  const bookingId = asId(o.bookingId);
+  if (expectedBookingId !== undefined && bookingId !== expectedBookingId) {
+    throw invalidResponse();
+  }
+  const amount = asPrice(o.amount);
+  const paymentStatusStr = asString(o.paymentStatus);
+  if (!PAYMENT_STATUS_SET.has(paymentStatusStr)) throw invalidResponse();
+  let method: ProviderPaymentMethod | null = null;
+  if (o.method !== null) {
+    const methodStr = asString(o.method);
+    if (!PAYMENT_METHOD_SET.has(methodStr)) throw invalidResponse();
+    method = methodStr as ProviderPaymentMethod;
+  }
+  const paidAt = o.paidAt === null ? null : asIsoTimestamp(o.paidAt);
+  return {
+    id,
+    bookingId,
+    amount,
+    method,
+    paymentStatus: paymentStatusStr as ProviderPaymentStatus,
+    paidAt,
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeProviderPayments(value: unknown): ProviderPayment[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeProviderPayment(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
+export function decodeProviderStaffMember(
+  value: unknown,
+  expectedId?: string,
+): ProviderStaffMember {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) {
+    throw invalidResponse();
+  }
+  const statusStr = asString(o.status);
+  if (!STAFF_STATUS_SET.has(statusStr)) throw invalidResponse();
+  return {
+    id,
+    providerId: asId(o.providerId),
+    userId: asId(o.userId),
+    position: asNullableString(o.position),
+    status: statusStr as ProviderStaffStatus,
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeProviderStaffList(value: unknown): ProviderStaffMember[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeProviderStaffMember(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
 function isMutationOperation(operation: ProviderWorkspaceOperation): boolean {
   return MUTATION_OPERATIONS.has(operation);
 }
@@ -1378,6 +1905,7 @@ function errorInfoFromCode(
     case "PROVIDER_REJECTED_FORBIDDEN":
     case "PROVIDER_SUSPENDED_FORBIDDEN":
     case "PROVIDER_CONFIRM_FORBIDDEN":
+    case "PROVIDER_REVIEW_RESPOND_FORBIDDEN":
       return {
         code,
         category: "lifecycle",
@@ -1404,6 +1932,8 @@ function errorInfoFromCode(
     case "SERVICE_INACTIVE":
     case "SLOT_IN_PAST":
     case "SLOT_STARTED":
+    case "STAFF_OWNER_SELF_FORBIDDEN":
+    case "STAFF_USER_INACTIVE":
       return {
         code,
         category: "validation",
@@ -1418,6 +1948,11 @@ function errorInfoFromCode(
     case "CATEGORY_NOT_FOUND":
     case "SLOT_NOT_FOUND":
     case "BOOKING_NOT_FOUND":
+    case "REVIEW_NOT_FOUND":
+    case "PAYMENT_NOT_FOUND":
+    case "STAFF_NOT_FOUND":
+    case "STAFF_USER_NOT_FOUND":
+    case "USER_NOT_FOUND":
     case "RESOURCE_NOT_FOUND":
       return {
         code,
@@ -1440,6 +1975,14 @@ function errorInfoFromCode(
     case "BOOKING_NOT_CONFIRMED":
     case "NO_RESERVED_CAPACITY":
     case "NO_SHOW_TIME":
+    case "REVIEW_HIDDEN":
+    case "REVIEW_ALREADY_RESPONDED":
+    case "PAYMENT_BOOKING_NOT_COMPLETED":
+    case "PAYMENT_DUPLICATE":
+    case "PROVIDER_ALREADY_EXISTS":
+    case "STAFF_USER_NOT_CUSTOMER":
+    case "STAFF_ALREADY_ASSIGNED":
+    case "STAFF_ROLE_INCOMPATIBLE":
     case "CONFLICT":
       return {
         code,
@@ -1480,7 +2023,10 @@ function defaultNotFoundCode(
     case "get-profile":
     case "update-profile":
     case "get-dashboard":
+    case "list-reviews":
       return "PROVIDER_PROFILE_NOT_FOUND";
+    case "respond-review":
+      return "REVIEW_NOT_FOUND";
     case "update-working-hour":
     case "deactivate-working-hour":
       return "WORKING_HOUR_NOT_FOUND";
@@ -1498,6 +2044,19 @@ function defaultNotFoundCode(
     case "complete-booking":
     case "no-show-booking":
       return "BOOKING_NOT_FOUND";
+    case "list-payments":
+    case "list-staff":
+      return "PROVIDER_PROFILE_NOT_FOUND";
+    case "get-payment":
+      return "PAYMENT_NOT_FOUND";
+    case "upsert-payment":
+      return "BOOKING_NOT_FOUND";
+    case "get-staff":
+    case "update-staff":
+    case "deactivate-staff":
+      return "STAFF_NOT_FOUND";
+    case "add-staff":
+      return "USER_NOT_FOUND";
     default:
       return "RESOURCE_NOT_FOUND";
   }
@@ -1515,22 +2074,27 @@ export function classifyProviderError(
       status: error.status,
       retryAfterSeconds: error.retryAfterSeconds,
       shouldReconcile: error.shouldReconcile,
+      ...(error.correlationId ? { correlationId: error.correlationId } : {}),
     };
   }
 
   if (error instanceof ApiError) {
+    const withCorrelation = (info: ProviderApiErrorInfo): ProviderApiErrorInfo =>
+      error.correlationId ? { ...info, correlationId: error.correlationId } : info;
     if (error.kind === "config") {
-      return errorInfoFromCode("CONFIG_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("CONFIG_ERROR", operation, error.status, null));
     }
     if (error.kind === "network") {
-      return errorInfoFromCode("NETWORK_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("NETWORK_ERROR", operation, error.status, null));
     }
     if (error.kind === "invalid-response") {
-      return errorInfoFromCode(
-        "INVALID_RESPONSE",
-        operation,
-        error.status,
-        null,
+      return withCorrelation(
+        errorInfoFromCode(
+          "INVALID_RESPONSE",
+          operation,
+          error.status,
+          null,
+        ),
       );
     }
 
@@ -1538,30 +2102,34 @@ export function classifyProviderError(
       error.code &&
       KNOWN_ERROR_CODES.has(error.code as ProviderApiErrorCode)
     ) {
-      return errorInfoFromCode(
-        error.code as ProviderApiErrorCode,
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          error.code as ProviderApiErrorCode,
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
 
     if (error.status === 401) {
-      return errorInfoFromCode("SESSION_ENDED", operation, 401, null);
+      return withCorrelation(errorInfoFromCode("SESSION_ENDED", operation, 401, null));
     }
     if (error.status === 403) {
-      return errorInfoFromCode("FORBIDDEN_ROLE", operation, 403, null);
+      return withCorrelation(errorInfoFromCode("FORBIDDEN_ROLE", operation, 403, null));
     }
     if (error.status === 404) {
-      return errorInfoFromCode(
-        defaultNotFoundCode(operation),
-        operation,
-        404,
-        null,
+      return withCorrelation(
+        errorInfoFromCode(
+          defaultNotFoundCode(operation),
+          operation,
+          404,
+          null,
+        ),
       );
     }
     if (error.status === 409) {
-      return errorInfoFromCode("CONFLICT", operation, 409, null);
+      return withCorrelation(errorInfoFromCode("CONFLICT", operation, 409, null));
     }
     if (
       error.status === 400 ||
@@ -1569,22 +2137,26 @@ export function classifyProviderError(
       error.status === 415 ||
       error.status === 422
     ) {
-      return errorInfoFromCode("INVALID_REQUEST", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("INVALID_REQUEST", operation, error.status, null));
     }
     if (error.status === 429) {
-      return errorInfoFromCode(
-        "RATE_LIMITED",
-        operation,
-        429,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "RATE_LIMITED",
+          operation,
+          429,
+          error.retryAfterSeconds,
+        ),
       );
     }
     if (error.status !== null && error.status >= 500) {
-      return errorInfoFromCode(
-        "SERVER_ERROR",
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "SERVER_ERROR",
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
   }
@@ -1705,7 +2277,7 @@ export function createProviderWorkspaceApi(
   async function runMutation<T>(
     operation: ProviderWorkspaceOperation,
     path: string,
-    method: "POST" | "PATCH" | "DELETE",
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
     body: Record<string, unknown>,
     decode: (raw: unknown) => T,
     invalidations: readonly QueryKey[],
@@ -2461,7 +3033,282 @@ export function createProviderWorkspaceApi(
     );
   }
 
+  async function listProviderReviews(
+    query: ProviderReviewListQuery = {},
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderReviewListPage> {
+    throwIfCancelled(options.signal);
+    const built = buildProviderReviewsQueryString(query);
+    if (!built.ok) {
+      throw invalidInputError("list-reviews", built.code);
+    }
+    return runQuery(
+      "list-reviews",
+      queryKeys.provider.reviews(built.wire),
+      `/providers/me/reviews${built.wire ? `?${built.wire}` : ""}`,
+      decodeProviderReviewPage,
+      options.signal,
+    );
+  }
+
+  async function respondToProviderReview(
+    reviewId: string,
+    input: CreateProviderReviewResponseInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderReview> {
+    throwIfCancelled(options.signal);
+    if (
+      !validId(reviewId) ||
+      typeof input.text !== "string" ||
+      input.text.includes("\u0000")
+    ) {
+      throw invalidInputError("respond-review");
+    }
+    const normalized = normalizeProviderReviewResponseText(input.text);
+    const length = countUnicodeCodePoints(normalized);
+    if (length < 1 || length > PROVIDER_REVIEW_RESPONSE_MAX_LENGTH) {
+      throw invalidInputError("respond-review");
+    }
+    return runMutation(
+      "respond-review",
+      `/providers/me/reviews/${reviewId}/response`,
+      "POST",
+      { text: normalized },
+      (raw) => decodeProviderReview(raw, reviewId),
+      [queryKeys.provider.reviewsAll()],
+      options.signal,
+    );
+  }
+
+  async function createProviderProfile(
+    input: CreateProviderProfileInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderProfile> {
+    throwIfCancelled(options.signal);
+    if (
+      typeof input.businessName !== "string" ||
+      typeof input.address !== "string"
+    ) {
+      throw invalidInputError("create-profile");
+    }
+    const businessName = input.businessName.trim();
+    const address = input.address.trim();
+    if (businessName.length < 2 || businessName.length > 200 || address.length < 5) {
+      throw invalidInputError("create-profile");
+    }
+    const body: Record<string, unknown> = { businessName, address };
+    if (input.phone !== undefined) {
+      if (typeof input.phone !== "string") {
+        throw invalidInputError("create-profile");
+      }
+      const phone = input.phone.trim();
+      if (phone.length > 20) {
+        throw invalidInputError("create-profile");
+      }
+      if (phone !== "") {
+        body.phone = phone;
+      }
+    }
+    if (input.description !== undefined) {
+      if (typeof input.description !== "string") {
+        throw invalidInputError("create-profile");
+      }
+      const description = input.description.trim();
+      if (description !== "") {
+        body.description = description;
+      }
+    }
+    return runMutation(
+      "create-profile",
+      "/providers",
+      "POST",
+      body,
+      decodeProviderProfile,
+      [queryKeys.provider.all()],
+      options.signal,
+    );
+  }
+
+  function listProviderPayments(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderPayment[]> {
+    return runQuery(
+      "list-payments",
+      queryKeys.provider.payments(),
+      "/payments/provider",
+      decodeProviderPayments,
+      options.signal,
+    );
+  }
+
+  async function getProviderPaymentByBookingId(
+    bookingId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderPayment> {
+    throwIfCancelled(options.signal);
+    if (!validId(bookingId)) {
+      throw invalidInputError("get-payment");
+    }
+    return runQuery(
+      "get-payment",
+      queryKeys.provider.paymentByBooking(bookingId),
+      `/payments/provider/booking/${bookingId}`,
+      (raw) => decodeProviderPayment(raw, bookingId),
+      options.signal,
+    );
+  }
+
+  async function upsertProviderPayment(
+    bookingId: string,
+    input: UpsertProviderPaymentInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderPayment> {
+    throwIfCancelled(options.signal);
+    if (!validId(bookingId) || !PAYMENT_STATUS_SET.has(input.paymentStatus)) {
+      throw invalidInputError("upsert-payment");
+    }
+    const body: Record<string, unknown> = {
+      paymentStatus: input.paymentStatus,
+    };
+    if (input.method !== undefined) {
+      if (
+        input.method !== null &&
+        !PAYMENT_METHOD_SET.has(input.method)
+      ) {
+        throw invalidInputError("upsert-payment");
+      }
+      body.method = input.method;
+    }
+    return runMutation(
+      "upsert-payment",
+      `/payments/provider/booking/${bookingId}`,
+      "PUT",
+      body,
+      (raw) => decodeProviderPayment(raw, bookingId),
+      [
+        queryKeys.provider.payments(),
+        queryKeys.provider.paymentByBooking(bookingId),
+        queryKeys.provider.bookings(),
+        queryKeys.provider.dashboardAll(),
+      ],
+      options.signal,
+    );
+  }
+
+  function listProviderStaff(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember[]> {
+    return runQuery(
+      "list-staff",
+      queryKeys.provider.staff(),
+      "/providers/staff",
+      decodeProviderStaffList,
+      options.signal,
+    );
+  }
+
+  async function getProviderStaffById(
+    staffId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember> {
+    throwIfCancelled(options.signal);
+    if (!validId(staffId)) {
+      throw invalidInputError("get-staff");
+    }
+    return runQuery(
+      "get-staff",
+      queryKeys.provider.staffDetail(staffId),
+      `/providers/staff/${staffId}`,
+      (raw) => decodeProviderStaffMember(raw, staffId),
+      options.signal,
+    );
+  }
+
+  async function addProviderStaff(
+    input: CreateProviderStaffInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember> {
+    throwIfCancelled(options.signal);
+    if (!validId(input.userId) || !isValidNullableStringOptional(input.position)) {
+      throw invalidInputError("add-staff");
+    }
+    const body: Record<string, unknown> = { userId: input.userId };
+    if (input.position !== undefined) {
+      const normalized = normalizeOptionalText(input.position);
+      if (normalized !== null && normalized.length > 100) {
+        throw invalidInputError("add-staff");
+      }
+      body.position = normalized;
+    }
+    return runMutation(
+      "add-staff",
+      "/providers/staff",
+      "POST",
+      body,
+      (raw) => decodeProviderStaffMember(raw),
+      [queryKeys.provider.staff()],
+      options.signal,
+    );
+  }
+
+  async function updateProviderStaff(
+    staffId: string,
+    input: UpdateProviderStaffInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ProviderStaffMember> {
+    throwIfCancelled(options.signal);
+    if (!validId(staffId)) {
+      throw invalidInputError("update-staff");
+    }
+    const body: Record<string, unknown> = {};
+    if (input.position !== undefined) {
+      if (!isValidNullableStringOptional(input.position)) {
+        throw invalidInputError("update-staff");
+      }
+      const normalized = normalizeOptionalText(input.position);
+      if (normalized !== null && normalized.length > 100) {
+        throw invalidInputError("update-staff");
+      }
+      body.position = normalized;
+    }
+    if (input.status !== undefined) {
+      if (!STAFF_STATUS_SET.has(input.status)) {
+        throw invalidInputError("update-staff");
+      }
+      body.status = input.status;
+    }
+    return runMutation(
+      "update-staff",
+      `/providers/staff/${staffId}`,
+      "PATCH",
+      body,
+      (raw) => decodeProviderStaffMember(raw, staffId),
+      [queryKeys.provider.staff(), queryKeys.provider.staffDetail(staffId)],
+      options.signal,
+    );
+  }
+
+  async function deactivateProviderStaff(
+    staffId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    throwIfCancelled(options.signal);
+    if (!validId(staffId)) {
+      throw invalidInputError("deactivate-staff");
+    }
+    await runMutation(
+      "deactivate-staff",
+      `/providers/staff/${staffId}`,
+      "DELETE",
+      {},
+      decodeNoContent,
+      [queryKeys.provider.staff(), queryKeys.provider.staffDetail(staffId)],
+      options.signal,
+    );
+  }
+
   return {
+    createProviderProfile,
     getProviderProfile,
     updateProviderProfile,
     listWorkingHours,
@@ -2485,12 +3332,23 @@ export function createProviderWorkspaceApi(
     rejectProviderBooking,
     completeProviderBooking,
     noShowProviderBooking,
+    listProviderPayments,
+    getProviderPaymentByBookingId,
+    upsertProviderPayment,
+    listProviderStaff,
+    getProviderStaffById,
+    addProviderStaff,
+    updateProviderStaff,
+    deactivateProviderStaff,
     getProviderDashboard,
+    listProviderReviews,
+    respondToProviderReview,
   };
 }
 
 const defaultApi = createProviderWorkspaceApi();
 
+export const createProviderProfile = defaultApi.createProviderProfile;
 export const getProviderProfile = defaultApi.getProviderProfile;
 export const updateProviderProfile = defaultApi.updateProviderProfile;
 export const listWorkingHours = defaultApi.listWorkingHours;
@@ -2516,4 +3374,15 @@ export const confirmProviderBooking = defaultApi.confirmProviderBooking;
 export const rejectProviderBooking = defaultApi.rejectProviderBooking;
 export const completeProviderBooking = defaultApi.completeProviderBooking;
 export const noShowProviderBooking = defaultApi.noShowProviderBooking;
+export const listProviderPayments = defaultApi.listProviderPayments;
+export const getProviderPaymentByBookingId =
+  defaultApi.getProviderPaymentByBookingId;
+export const upsertProviderPayment = defaultApi.upsertProviderPayment;
+export const listProviderStaff = defaultApi.listProviderStaff;
+export const getProviderStaffById = defaultApi.getProviderStaffById;
+export const addProviderStaff = defaultApi.addProviderStaff;
+export const updateProviderStaff = defaultApi.updateProviderStaff;
+export const deactivateProviderStaff = defaultApi.deactivateProviderStaff;
 export const getProviderDashboard = defaultApi.getProviderDashboard;
+export const listProviderReviews = defaultApi.listProviderReviews;
+export const respondToProviderReview = defaultApi.respondToProviderReview;

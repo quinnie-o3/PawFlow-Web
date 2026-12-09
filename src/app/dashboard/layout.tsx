@@ -16,6 +16,9 @@ const dashboardFont = Be_Vietnam_Pro({
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <div className={`${dashboardFont.variable} ${styles.surface} flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--background)] text-[var(--text-primary)]`}>
+      <a href="#dashboard-main" className="skip-link">
+        {vi.common.a11y.skipToDashboardContent}
+      </a>
       <Header provider />
       <div className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-clip px-4 py-4 sm:px-6 lg:py-6 xl:px-8">
         <Image aria-hidden="true" alt="" src="/dashboard/arc-upper-left.svg" width={500} height={510} className={`${styles.backdrop} pointer-events-none absolute left-[-85px] top-[-210px] z-[-1]`} />
@@ -25,7 +28,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <Image aria-hidden="true" alt="" src="/dashboard/dots-lower-center.svg" width={168} height={36} className="pointer-events-none absolute bottom-[-6px] left-1/2 z-[-1] hidden -translate-x-1/2 xl:block" />
         <div className="mx-auto flex min-h-0 min-w-0 w-full items-stretch gap-5 rounded-[35px] bg-[#f6f8fa] p-5">
           <div className="hidden min-h-0 min-w-0 shrink-0 lg:flex"><Sidebar provider /></div>
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain" aria-label={vi.common.a11y.dashboardContent}>{children}</main>
+          <main id="dashboard-main" tabIndex={-1} className="main-landmark min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain" aria-label={vi.common.a11y.dashboardContent}>{children}</main>
         </div>
       </div>
     </div>

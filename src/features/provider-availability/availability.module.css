@@ -309,13 +309,13 @@
 }
 
 .open {
-  color: #1e8754;
-  background: rgb(30 135 84 / 18%);
+  color: #0d623b;
+  background: rgb(13 98 59 / 14%);
 }
 
 .closed {
-  color: #ae3942;
-  background: rgb(174 57 66 / 18%);
+  color: #931c27;
+  background: rgb(174 57 66 / 14%);
 }
 
 .badgeNeutral {
@@ -423,7 +423,7 @@
 }
 
 .dangerTextButton {
-  color: #ae3942;
+  color: #931c27;
 }
 
 .textButton:disabled,
@@ -483,13 +483,13 @@
 
 .inlineWarningTag,
 .warningTag {
-  background: rgb(217 130 11 / 16%);
-  color: #8a5300;
+  background: rgb(217 130 11 / 14%);
+  color: #704300;
 }
 
 .metaTag {
   background: rgb(15 23 42 / 8%);
-  color: var(--availability-muted);
+  color: #52525b;
 }
 
 .slotActions,
@@ -535,14 +535,14 @@
 }
 
 .dangerButton {
-  background: #ae3942;
+  background: #931c27;
   color: #ffffff;
 }
 
 .dangerOutlineButton {
-  border: 1px solid rgb(174 57 66 / 45%);
+  border: 1px solid rgb(147 28 39 / 45%);
   background: #ffffff;
-  color: #ae3942;
+  color: #931c27;
 }
 
 .outlineButton:disabled,
@@ -654,7 +654,7 @@
 }
 
 .fieldError {
-  color: #ae3942;
+  color: #931c27;
   font-size: 12px;
 }
 
@@ -762,12 +762,12 @@
 }
 
 .error {
-  color: #ae3942;
+  color: #931c27;
   background: #fff4f4;
 }
 
 .success {
-  color: #1e8754;
+  color: #0d623b;
   background: #f1fbf5;
 }
 
@@ -884,23 +884,23 @@
 }
 
 .slotBadgeOpen {
-  background: rgb(30 135 84 / 16%);
-  color: #16653d;
+  background: rgb(13 98 59 / 14%);
+  color: #0d623b;
 }
 
 .slotBadgeFull {
-  background: rgb(217 130 11 / 16%);
-  color: #8a5300;
+  background: rgb(217 130 11 / 14%);
+  color: #704300;
 }
 
 .slotBadgeClosed {
   background: rgb(15 23 42 / 10%);
-  color: #475569;
+  color: #3f4a5a;
 }
 
 .slotBadgeCancelled {
-  background: rgb(174 57 66 / 16%);
-  color: #9e2a33;
+  background: rgb(174 57 66 / 14%);
+  color: #931c27;
 }
 
 .tagRow {

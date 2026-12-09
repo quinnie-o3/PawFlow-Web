@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "../../lib/api/errors";
-import { createPublicApi, decodePage, decodeProvider, decodeService, decodeSlot } from "./api";
+import { createPublicApi, decodePage, decodeProvider, decodePublicReview, decodePublicReviews, decodeService, decodeSlot } from "./api";
 import { parseSearch, serializeSearch, searchWire, initialQuery, keywordValid, validId, exclusivePrice, pageWindow, publicDetailHref, publicReturnTo } from "./query";
 import { publicCache, publicKey, PublicRequest, PublicTimeout } from "./resource";
 
@@ -21,15 +21,22 @@ test("IDs keep full BIGINT precision and reject fixture slugs, overflow and zero
   for (const x of ["9223372036854775808", "0", "01", "bath", 1]) assert(!validId(x));
 });
 test("query/URL roundtrip and legacy sort/location mapping retain filters", () => {
-  const p = params("q=Spa&categoryId=7&area=q3&maxPrice=300000&minRating=4.5&sort=price-desc&page=2&unused=x");
-  assert.equal(p.issues.length, 0); assert.equal(p.query.location, "Quận 3"); assert.equal(p.query.sort, "price_desc");
+  const p = params("q=Spa&categoryId=7&area=q3&minPrice=100000&maxPrice=300000&minRating=4.5&sort=price-desc&page=2&unused=x");
+  assert.equal(p.issues.length, 0); assert.equal(p.query.location, "Quận 3"); assert.equal(p.query.minPrice, "100000"); assert.equal(p.query.sort, "price_desc");
   assert.deepEqual(params(serializeSearch(p.query)).query, p.query);
-  const wire = new URLSearchParams(searchWire(p.query)); assert.equal(wire.get("maxPrice"), "299999.99"); assert.equal(wire.get("limit"), "4"); assert.equal(wire.get("page"), "2"); assert(!wire.has("area"));
+  const wire = new URLSearchParams(searchWire(p.query)); assert.equal(wire.get("minPrice"), "100000"); assert.equal(wire.get("maxPrice"), "299999.99"); assert.equal(wire.get("limit"), "4"); assert.equal(wire.get("page"), "2"); assert(!wire.has("area"));
 });
 test("unsupported, duplicate and invalid conditions block rather than broaden results", () => {
-  for (const [s, issue] of [["available=1", "available"], ["q=x&q=y", "duplicate"], ["categoryId=bath", "category"], ["page=1001", "page"], ["page=-1", "page"], ["minRating=5.1", "rating"], ["maxPrice=1e3", "price"], ["catalog=demo", "source"], ["sort=__proto__", "sort"]]) {
+  for (const [s, issue] of [["available=1", "available"], ["q=x&q=y", "duplicate"], ["categoryId=bath", "category"], ["page=1001", "page"], ["page=-1", "page"], ["minRating=5.1", "rating"], ["minPrice=1e3", "price"], ["maxPrice=1e3", "price"], ["minPrice=200000&maxPrice=200000", "priceRange"], ["minPrice=300000&maxPrice=200000", "priceRange"], ["catalog=demo", "source"], ["sort=__proto__", "sort"]]) {
     const parsed = params(s); assert(parsed.issues.includes(issue)); assert.equal(parsed.canonical, s);
   }
+  const tightValid = params("minPrice=100000&maxPrice=100000.01");
+  assert.equal(tightValid.issues.length, 0);
+  const tightWire = new URLSearchParams(searchWire(tightValid.query));
+  assert.equal(tightWire.get("minPrice"), "100000");
+  assert.equal(tightWire.get("maxPrice"), "100000.00");
+  assert.throws(() => searchWire({ ...initialQuery, minPrice: "200000", maxPrice: "200000" }));
+  assert.throws(() => searchWire({ ...initialQuery, minPrice: "300000", maxPrice: "200000" }));
 });
 test("exclusive currency boundary is exact, including zero and fractional thresholds", () => {
   assert.equal(exclusivePrice("300000"), "299999.99"); assert.equal(exclusivePrice("0.01"), "0.00"); assert.equal(exclusivePrice("0"), null); assert(params("maxPrice=0").emptyPrice); assert.throws(() => searchWire({ ...initialQuery, maxPrice: "0" }));
@@ -103,7 +110,7 @@ test("public cache freshness is exactly 30 seconds and canonical key dimensions 
     assert.equal(await owner.run(cache, key, loader, () => true), 1);
     now += 29_999; assert.equal(await owner.run(cache, key, loader, () => true), 1); assert.equal(calls, 1);
     now++; assert.equal(await owner.run(cache, key, loader, () => true), 2); assert.equal(calls, 2);
-    const keys = [key, ...[{ q: "QA" }, { categoryId: "7" }, { location: "Quận 3" }, { maxPrice: "300000" }, { minRating: "4.5" }, { sort: "price_desc" }, { page: 2 }].map(patch => publicKey("providers", searchWire({ ...initialQuery, ...patch }))), publicKey("providers", searchWire(initialQuery, 20)), publicKey("services", searchWire(initialQuery))];
+    const keys = [key, ...[{ q: "QA" }, { categoryId: "7" }, { location: "Quận 3" }, { minPrice: "100000" }, { maxPrice: "300000" }, { minRating: "4.5" }, { sort: "price_desc" }, { page: 2 }].map(patch => publicKey("providers", searchWire({ ...initialQuery, ...patch }))), publicKey("providers", searchWire(initialQuery, 20)), publicKey("services", searchWire(initialQuery))];
     assert.equal(new Set(keys.map(k => JSON.stringify(k))).size, keys.length);
     assert(keys.every(k => k[2] === "live"));
   } finally { Date.now = originalNow; }
@@ -124,4 +131,54 @@ test("HTTP errors and malformed successful responses do not cache or auto-retry"
     await assert.rejects(owner.run(cache, key, signal => api.provider("1", signal), () => true), e => e instanceof ApiError && (scenario.status === 200 ? e.kind === "invalid-response" : e.status === scenario.status));
     assert.equal(calls, 1); assert.equal(cache.read(key), undefined);
   }
+});
+
+test("public providerReviews omits credentials, validates providerResponse/respondedAt consistency, and rejects traversal IDs", async () => {
+  const validReview = {
+    id: "9007199254740993",
+    rating: 5,
+    comment: "Dịch vụ rất tốt",
+    providerResponse: "Cảm ơn quý khách",
+    respondedAt: "2026-12-07T10:00:00.000Z",
+    createdAt: "2026-12-07T08:00:00.000Z",
+  };
+  assert.deepEqual(decodePublicReview(validReview), validReview);
+  assert.equal(decodePublicReviews([validReview]).length, 1);
+  assert.equal(
+    decodePublicReview({ ...validReview, comment: null, providerResponse: null, respondedAt: null }).providerResponse,
+    null,
+  );
+
+  // Inconsistent response / timestamp or bad rating / duplicate IDs rejected
+  assert.throws(() => decodePublicReview({ ...validReview, respondedAt: null }));
+  assert.throws(() => decodePublicReview({ ...validReview, providerResponse: null }));
+  assert.throws(() => decodePublicReview({ ...validReview, rating: 6 }));
+  assert.throws(() => decodePublicReview({ ...validReview, rating: 0 }));
+  assert.throws(() => decodePublicReview({ ...validReview, createdAt: "not-a-date" }));
+  assert.throws(() => decodePublicReviews([validReview, validReview]));
+
+  const requested: Array<{ url: string; credentials: RequestCredentials | undefined }> = [];
+  const api = createPublicApi({
+    apiUrl: "https://api.test/api",
+    fetchImpl: async (url, init) => {
+      requested.push({ url, credentials: init.credentials });
+      assert.equal(init.credentials, "omit");
+      assert.equal(
+        Object.keys(init.headers ?? {}).some((k) => k.toLowerCase() === "authorization"),
+        false,
+      );
+      return new Response(JSON.stringify([validReview]), { status: 200 });
+    },
+  });
+
+  const rows = await api.providerReviews(provider.id, new AbortController().signal);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, validReview.id);
+  assert.equal(requested[0].url, `https://api.test/api/reviews/provider/${provider.id}`);
+
+  await assert.rejects(
+    api.providerReviews("../admin/reviews", new AbortController().signal),
+    (e) => e instanceof ApiError && e.status === 400,
+  );
+  assert.equal(requested.length, 1);
 });

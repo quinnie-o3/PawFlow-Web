@@ -3,6 +3,7 @@
 import { vi } from "@/lib/locale";
 import Image from "next/image";
 import Link from "next/link";
+import UserAvatar from "@/components/ui/UserAvatar";
 import { useSession } from "@/features/session/SessionProvider";
 import StaffNavigation from "./StaffNavigation";
 import styles from "../staffShell.module.css";
@@ -22,9 +23,9 @@ export default function StaffSidebar() {
       <Image src="/webname.png" width={317} height={82} alt="PawFlow" />
     </Link>
     <div className={styles.profile}>
-      <Image src="/avatars/ngoc-mai.png" width={54} height={54} alt="" className={styles.avatar} />
+      <UserAvatar size={54} className={styles.avatar} />
       <div><p>{staffName}</p><span>{vi.staff.shell.sidebar.bookings}{" "}<strong>{vi.staff.shell.sidebar.staffRole}</strong></span></div>
     </div>
-    <StaffNavigation label={vi.staff.shell.sidebar.navigationLabel} />
+    <StaffNavigation label={vi.staff.shell.sidebar.navigationLabel} surface="sidebar" />
   </aside>;
 }

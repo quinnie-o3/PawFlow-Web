@@ -21,6 +21,8 @@ import {
   closeProfileDialogSession,
   enterProfileUncertainSession,
   hasProfileDraftChanges,
+  keepProfileUncertainOnLifecycleLock,
+  keepProfileUncertainOnSourceObserved,
   openProfileEditorSession,
   profileSectionFields,
   reconcileProfileUpdate,
@@ -521,58 +523,31 @@ export default function ProviderProfilePage() {
       }
 
       if (outcome === "suspended") {
-        setDialogSession((current) => {
-          const baseEditor =
-            current.editor && current.editor.identity === attemptIdentity
-              ? current.editor
-              : current.pendingUncertain &&
-                  current.pendingUncertain.identity === attemptIdentity
-                ? buildProfileEditorFromPending(current.pendingUncertain)
-                : null;
-          if (!baseEditor) return INITIAL_PROFILE_DIALOG_SESSION;
-          return {
-            dialogOpen: true,
-            pendingUncertain: null,
-            editor: {
-              ...baseEditor,
-              reconciling: false,
-              uncertain: null,
-              saveError: {
-                code: "PROVIDER_SUSPENDED_READONLY",
-                category: "lifecycle",
-                outcome: "definite-failure",
-                status: 403,
-                retryAfterSeconds: null,
-                shouldReconcile: false,
-              },
-              reconcileNote: null,
+        setDialogSession((current) =>
+          keepProfileUncertainOnLifecycleLock(
+            current,
+            attemptIdentity,
+            {
+              code: "PROVIDER_SUSPENDED_READONLY",
+              category: "lifecycle",
+              outcome: "definite-failure",
+              status: 403,
+              retryAfterSeconds: null,
+              shouldReconcile: false,
             },
-          };
-        });
+            vi.provider.profile.dialog.reconcileSuspendedLifecycleObserved,
+          ),
+        );
         return;
       }
 
-      setDialogSession((current) => {
-        const baseEditor =
-          current.editor && current.editor.identity === attemptIdentity
-            ? current.editor
-            : current.pendingUncertain &&
-                current.pendingUncertain.identity === attemptIdentity
-              ? buildProfileEditorFromPending(current.pendingUncertain)
-              : null;
-        if (!baseEditor) return INITIAL_PROFILE_DIALOG_SESSION;
-        return {
-          dialogOpen: true,
-          pendingUncertain: null,
-          editor: {
-            ...baseEditor,
-            reconciling: false,
-            uncertain: null,
-            saveError: null,
-            reconcileNote: vi.provider.profile.dialog.reconcileNotSaved,
-          },
-        };
-      });
+      setDialogSession((current) =>
+        keepProfileUncertainOnSourceObserved(
+          current,
+          attemptIdentity,
+          vi.provider.profile.dialog.reconcileSourceObserved,
+        ),
+      );
     } finally {
       reconcilingRef.current = false;
     }
@@ -658,6 +633,9 @@ export default function ProviderProfilePage() {
               <section className={styles.uncertainBox} role="alert">
                 <strong>{vi.provider.profile.dialog.pendingBannerTitle}</strong>
                 <p>{vi.provider.profile.dialog.pendingBannerDescription}</p>
+                {activePendingUncertain.reconcileNote && (
+                  <p role="status">{activePendingUncertain.reconcileNote}</p>
+                )}
                 {activePendingUncertain.saveError && (
                   <p>
                     {getProviderErrorMessage(
@@ -708,16 +686,25 @@ export default function ProviderProfilePage() {
           />
 
           {status === "loading" && (
-            <div className={styles.skeletonCard} aria-hidden="true">
+            <div
+              className={styles.skeletonCard}
+              role="status"
+              aria-live="polite"
+              aria-busy="true"
+            >
               <div
                 className={`${styles.skeletonBar} ${styles.skeletonBarShort}`}
+                aria-hidden="true"
               />
               <div
                 className={`${styles.skeletonBar} ${styles.skeletonBarLong}`}
+                aria-hidden="true"
               />
               <div
                 className={`${styles.skeletonBar} ${styles.skeletonBarLong}`}
+                aria-hidden="true"
               />
+              <p className="sr-only">{vi.provider.workspace.lifecycle.loading}</p>
             </div>
           )}
 
@@ -735,6 +722,8 @@ export default function ProviderProfilePage() {
                 identity={sessionBoundary.identity}
                 enabled={status === "ready"}
                 hidePrivateData={sessionBoundary.hidePrivateData}
+                ratingAvg={profile.ratingAvg}
+                ratingCount={profile.ratingCount}
               />
             </>
           )}

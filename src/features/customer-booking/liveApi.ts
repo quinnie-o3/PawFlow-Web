@@ -112,12 +112,59 @@ export type CancelBookingInput = Readonly<{
   reason?: string | null;
 }>;
 
+export const LIVE_COMPLAINT_STATUSES = [
+  "OPEN",
+  "IN_REVIEW",
+  "RESOLVED",
+  "REJECTED",
+] as const;
+export type LiveComplaintStatus = (typeof LIVE_COMPLAINT_STATUSES)[number];
+
+export const COMPLAINT_REASON_MAX_LENGTH = 2000;
+
+export type LiveCustomerReview = Readonly<{
+  id: string;
+  bookingId: string;
+  rating: number;
+  comment: string | null;
+  providerResponse: string | null;
+  respondedAt: string | null;
+  isVisible: boolean;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type LiveCustomerComplaint = Readonly<{
+  id: string;
+  bookingId: string;
+  reason: string;
+  status: LiveComplaintStatus;
+  adminNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}>;
+
+export type CreateReviewInput = Readonly<{
+  rating: number;
+  comment?: string | null;
+}>;
+
+export type CreateComplaintInput = Readonly<{
+  reason: string;
+}>;
+
 export type LiveBookingOperation =
   | "create-booking"
   | "list-bookings"
   | "get-booking"
   | "cancel-booking"
-  | "get-public-slot";
+  | "get-public-slot"
+  | "create-review"
+  | "list-my-reviews"
+  | "create-complaint"
+  | "list-my-complaints"
+  | "get-my-complaint";
 
 export type LiveBookingOutcome =
   | "definite-failure"
@@ -162,6 +209,11 @@ export type LiveBookingErrorCode =
   | "CANCEL_TIME"
   | "NO_RESERVED_CAPACITY"
   | "BOOKING_CONFLICT"
+  | "REVIEW_BOOKING_NOT_COMPLETED"
+  | "ALREADY_REVIEWED"
+  | "COMPLAINT_BOOKING_INELIGIBLE"
+  | "ACTIVE_COMPLAINT_EXISTS"
+  | "COMPLAINT_NOT_FOUND"
   | "RATE_LIMITED"
   | "RATE_LIMIT_UNAVAILABLE"
   | "NETWORK_ERROR"
@@ -182,6 +234,7 @@ export type LiveBookingErrorInfo = Readonly<{
   shouldRefreshAvailability: boolean;
   /** Caller should reload customer bookings to verify authoritative state. */
   shouldRefreshBookings: boolean;
+  correlationId?: string | null;
 }>;
 
 export class LiveBookingApiError extends Error {
@@ -193,6 +246,7 @@ export class LiveBookingApiError extends Error {
   readonly canRetryWithSameKey: boolean;
   readonly shouldRefreshAvailability: boolean;
   readonly shouldRefreshBookings: boolean;
+  readonly correlationId: string | null;
   readonly causeError: unknown;
 
   constructor(info: LiveBookingErrorInfo, causeError?: unknown) {
@@ -206,6 +260,9 @@ export class LiveBookingApiError extends Error {
     this.canRetryWithSameKey = info.canRetryWithSameKey;
     this.shouldRefreshAvailability = info.shouldRefreshAvailability;
     this.shouldRefreshBookings = info.shouldRefreshBookings;
+    this.correlationId =
+      info.correlationId ??
+      (causeError instanceof ApiError ? causeError.correlationId : null);
     this.causeError = causeError;
   }
 }
@@ -224,6 +281,7 @@ export type CustomerBookingApiConfig = Readonly<{
 }>;
 
 const STATUS_SET = new Set<string>(LIVE_BOOKING_STATUSES);
+const COMPLAINT_STATUS_SET = new Set<string>(LIVE_COMPLAINT_STATUSES);
 const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -248,6 +306,7 @@ const UPSTREAM_MESSAGE_CODES: Readonly<
     "Service for this availability slot was not found": "SERVICE_UNAVAILABLE",
     "Provider not found": "PROVIDER_UNAVAILABLE",
     "Booking not found": "BOOKING_NOT_FOUND",
+    "Complaint not found": "COMPLAINT_NOT_FOUND",
   },
   "409": {
     "Availability slot is full": "SLOT_FULL",
@@ -266,6 +325,10 @@ const UPSTREAM_MESSAGE_CODES: Readonly<
       "CANCEL_TIME",
     "Availability slot has no reserved capacity to release":
       "NO_RESERVED_CAPACITY",
+    "Only completed bookings can be reviewed": "REVIEW_BOOKING_NOT_COMPLETED",
+    "A review has already been submitted for this booking": "ALREADY_REVIEWED",
+    "An active complaint already exists for this booking":
+      "ACTIVE_COMPLAINT_EXISTS",
   },
 };
 
@@ -294,6 +357,11 @@ const KNOWN_CODES = new Set<LiveBookingErrorCode>([
   "CANCEL_TIME",
   "NO_RESERVED_CAPACITY",
   "BOOKING_CONFLICT",
+  "REVIEW_BOOKING_NOT_COMPLETED",
+  "ALREADY_REVIEWED",
+  "COMPLAINT_BOOKING_INELIGIBLE",
+  "ACTIVE_COMPLAINT_EXISTS",
+  "COMPLAINT_NOT_FOUND",
   "RATE_LIMITED",
   "RATE_LIMIT_UNAVAILABLE",
   "NETWORK_ERROR",
@@ -500,6 +568,82 @@ export function decodeCustomerBookingDetail(
   };
 }
 
+export function decodeCustomerReview(
+  value: unknown,
+  expectedBookingId?: string,
+): LiveCustomerReview {
+  const o = asObject(value);
+  const id = asId(o.id);
+  const bookingId = asId(o.bookingId);
+  if (expectedBookingId !== undefined && bookingId !== expectedBookingId) {
+    throw invalidResponse();
+  }
+  const rating = asPositiveInt(o.rating);
+  if (rating > 5) throw invalidResponse();
+  const comment = asNullableString(o.comment);
+  const providerResponse = asNullableString(o.providerResponse);
+  const respondedAt =
+    o.respondedAt === null ? null : asIsoTimestamp(o.respondedAt);
+  if (typeof o.isVisible !== "boolean") throw invalidResponse();
+  if ((providerResponse === null) !== (respondedAt === null)) {
+    throw invalidResponse();
+  }
+  return {
+    id,
+    bookingId,
+    rating,
+    comment,
+    providerResponse,
+    respondedAt,
+    isVisible: o.isVisible,
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeCustomerReviews(value: unknown): LiveCustomerReview[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeCustomerReview(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
+export function decodeCustomerComplaint(
+  value: unknown,
+  expectedId?: string,
+): LiveCustomerComplaint {
+  const o = asObject(value);
+  const id = asId(o.id);
+  if (expectedId !== undefined && id !== expectedId) {
+    throw invalidResponse();
+  }
+  const statusStr = asString(o.status);
+  if (!COMPLAINT_STATUS_SET.has(statusStr)) throw invalidResponse();
+  return {
+    id,
+    bookingId: asId(o.bookingId),
+    reason: asString(o.reason),
+    status: statusStr as LiveComplaintStatus,
+    adminNote: asNullableString(o.adminNote),
+    resolvedAt: o.resolvedAt === null ? null : asIsoTimestamp(o.resolvedAt),
+    createdAt: asIsoTimestamp(o.createdAt),
+    updatedAt: asIsoTimestamp(o.updatedAt),
+  };
+}
+
+export function decodeCustomerComplaints(
+  value: unknown,
+): LiveCustomerComplaint[] {
+  if (!Array.isArray(value)) throw invalidResponse();
+  const items = value.map((item) => decodeCustomerComplaint(item));
+  if (new Set(items.map((item) => item.id)).size !== items.length) {
+    throw invalidResponse();
+  }
+  return items;
+}
+
 type DecodedCreateBody = Readonly<{
   booking: LiveCustomerBooking;
   bodyReplayed: boolean | null;
@@ -571,7 +715,12 @@ export function decodePublicAvailabilitySlot(
 }
 
 function isMutationOperation(operation: LiveBookingOperation): boolean {
-  return operation === "create-booking" || operation === "cancel-booking";
+  return (
+    operation === "create-booking" ||
+    operation === "cancel-booking" ||
+    operation === "create-review" ||
+    operation === "create-complaint"
+  );
 }
 
 function errorInfoFromCode(
@@ -683,6 +832,7 @@ function errorInfoFromCode(
         shouldRefreshBookings: true,
       };
     case "BOOKING_NOT_FOUND":
+    case "COMPLAINT_NOT_FOUND":
       return {
         code,
         category: "not-found",
@@ -707,6 +857,10 @@ function errorInfoFromCode(
     case "CANCEL_STATUS":
     case "CANCEL_TIME":
     case "NO_RESERVED_CAPACITY":
+    case "REVIEW_BOOKING_NOT_COMPLETED":
+    case "ALREADY_REVIEWED":
+    case "COMPLAINT_BOOKING_INELIGIBLE":
+    case "ACTIVE_COMPLAINT_EXISTS":
       return {
         code,
         category: "conflict",
@@ -782,63 +936,92 @@ export function classifyBookingError(
       canRetryWithSameKey: error.canRetryWithSameKey,
       shouldRefreshAvailability: error.shouldRefreshAvailability,
       shouldRefreshBookings: error.shouldRefreshBookings,
+      ...(error.correlationId ? { correlationId: error.correlationId } : {}),
     };
   }
 
   if (error instanceof ApiError) {
+    const withCorrelation = (info: LiveBookingErrorInfo): LiveBookingErrorInfo =>
+      error.correlationId ? { ...info, correlationId: error.correlationId } : info;
     if (error.kind === "config") {
-      return errorInfoFromCode("CONFIG_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("CONFIG_ERROR", operation, error.status, null));
     }
     if (error.kind === "network") {
-      return errorInfoFromCode("NETWORK_ERROR", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("NETWORK_ERROR", operation, error.status, null));
     }
     if (error.kind === "invalid-response") {
-      return errorInfoFromCode(
-        "INVALID_RESPONSE",
-        operation,
-        error.status,
-        null,
+      return withCorrelation(
+        errorInfoFromCode(
+          "INVALID_RESPONSE",
+          operation,
+          error.status,
+          null,
+        ),
       );
     }
 
     if (error.code && KNOWN_CODES.has(error.code as LiveBookingErrorCode)) {
-      return errorInfoFromCode(
-        error.code as LiveBookingErrorCode,
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          error.code as LiveBookingErrorCode,
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
 
     if (error.status !== null && error.serverMessage) {
       const byStatus = UPSTREAM_MESSAGE_CODES[String(error.status)];
       if (byStatus && Object.hasOwn(byStatus, error.serverMessage)) {
-        return errorInfoFromCode(
-          byStatus[error.serverMessage],
-          operation,
-          error.status,
-          error.retryAfterSeconds,
+        return withCorrelation(
+          errorInfoFromCode(
+            byStatus[error.serverMessage],
+            operation,
+            error.status,
+            error.retryAfterSeconds,
+          ),
+        );
+      }
+      if (
+        error.status === 409 &&
+        /^A complaint cannot be created for a booking in .+ status$/.test(
+          error.serverMessage,
+        )
+      ) {
+        return withCorrelation(
+          errorInfoFromCode(
+            "COMPLAINT_BOOKING_INELIGIBLE",
+            operation,
+            error.status,
+            error.retryAfterSeconds,
+          ),
         );
       }
     }
 
     if (error.status === 401) {
-      return errorInfoFromCode("SESSION_ENDED", operation, 401, null);
+      return withCorrelation(errorInfoFromCode("SESSION_ENDED", operation, 401, null));
     }
     if (error.status === 403) {
-      return errorInfoFromCode("CUSTOMER_REQUIRED", operation, 403, null);
+      return withCorrelation(errorInfoFromCode("CUSTOMER_REQUIRED", operation, 403, null));
     }
     if (error.status === 404) {
       const notFoundCode: LiveBookingErrorCode =
         operation === "get-public-slot"
           ? "SLOT_UNAVAILABLE"
-          : operation === "get-booking" || operation === "cancel-booking"
-            ? "BOOKING_NOT_FOUND"
-            : "RESOURCE_NOT_FOUND";
-      return errorInfoFromCode(notFoundCode, operation, 404, null);
+          : operation === "get-my-complaint"
+            ? "COMPLAINT_NOT_FOUND"
+            : operation === "get-booking" ||
+                operation === "cancel-booking" ||
+                operation === "create-review" ||
+                operation === "create-complaint"
+              ? "BOOKING_NOT_FOUND"
+              : "RESOURCE_NOT_FOUND";
+      return withCorrelation(errorInfoFromCode(notFoundCode, operation, 404, null));
     }
     if (error.status === 409) {
-      return errorInfoFromCode("BOOKING_CONFLICT", operation, 409, null);
+      return withCorrelation(errorInfoFromCode("BOOKING_CONFLICT", operation, 409, null));
     }
     if (
       error.status === 400 ||
@@ -846,22 +1029,26 @@ export function classifyBookingError(
       error.status === 415 ||
       error.status === 422
     ) {
-      return errorInfoFromCode("INVALID_REQUEST", operation, error.status, null);
+      return withCorrelation(errorInfoFromCode("INVALID_REQUEST", operation, error.status, null));
     }
     if (error.status === 429) {
-      return errorInfoFromCode(
-        "RATE_LIMITED",
-        operation,
-        429,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "RATE_LIMITED",
+          operation,
+          429,
+          error.retryAfterSeconds,
+        ),
       );
     }
     if (error.status !== null && error.status >= 500) {
-      return errorInfoFromCode(
-        "SERVER_ERROR",
-        operation,
-        error.status,
-        error.retryAfterSeconds,
+      return withCorrelation(
+        errorInfoFromCode(
+          "SERVER_ERROR",
+          operation,
+          error.status,
+          error.retryAfterSeconds,
+        ),
       );
     }
   }
@@ -1150,6 +1337,7 @@ export function createCustomerBookingApi(
             error.code,
             error.serverMessage,
             retryAfter,
+            error.correlationId,
           ),
           "get-public-slot",
         );
@@ -1161,12 +1349,208 @@ export function createCustomerBookingApi(
     }
   }
 
+  async function createBookingReview(
+    bookingId: string,
+    input: CreateReviewInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<LiveCustomerReview> {
+    throwIfCancelled(options.signal);
+    if (
+      !validId(bookingId) ||
+      typeof input.rating !== "number" ||
+      !Number.isSafeInteger(input.rating) ||
+      input.rating < 1 ||
+      input.rating > 5 ||
+      !validateStringOrNullOptional(input.comment) ||
+      (typeof input.comment === "string" && input.comment.includes("\u0000"))
+    ) {
+      throw new LiveBookingApiError(
+        errorInfoFromCode("INVALID_INPUT", "create-review", null, null),
+      );
+    }
+
+    const body: Record<string, unknown> = {
+      rating: input.rating,
+      ...(input.comment !== undefined
+        ? { comment: normalizeBookingNote(input.comment) }
+        : {}),
+    };
+
+    try {
+      const response = await requestBff(
+        `/bookings/${bookingId}/reviews`,
+        {
+          method: "POST",
+          body,
+          signal: options.signal,
+        },
+        (raw) => decodeCustomerReview(raw, bookingId),
+      );
+      throwIfCancelled(options.signal);
+      cache?.invalidate(queryKeys.reviews.all());
+      return response.body as LiveCustomerReview;
+    } catch (error) {
+      if (isRequestCancelled(error)) throw error;
+      const wrapped = toLiveBookingError(error, "create-review");
+      if (wrapped.outcome === "unknown") {
+        cache?.invalidate(queryKeys.reviews.all());
+      }
+      throw wrapped;
+    }
+  }
+
+  async function listMyReviews(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<LiveCustomerReview[]> {
+    throwIfCancelled(options.signal);
+    const ticket = cache ? cache.ticket(queryKeys.reviews.mine()) : null;
+    try {
+      const response = await requestBff(
+        "/reviews/mine",
+        { method: "GET", signal: options.signal },
+        decodeCustomerReviews,
+      );
+      throwIfCancelled(options.signal);
+      const reviews = response.body as LiveCustomerReview[];
+      if (
+        cache &&
+        ticket &&
+        !cache.write(ticket, reviews, queryFreshness.reviews)
+      ) {
+        throw new DOMException("Superseded", "AbortError");
+      }
+      return reviews;
+    } catch (error) {
+      if (isRequestCancelled(error)) throw error;
+      throw toLiveBookingError(error, "list-my-reviews");
+    }
+  }
+
+  async function createBookingComplaint(
+    bookingId: string,
+    input: CreateComplaintInput,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<LiveCustomerComplaint> {
+    throwIfCancelled(options.signal);
+    if (
+      !validId(bookingId) ||
+      typeof input.reason !== "string" ||
+      input.reason.includes("\u0000")
+    ) {
+      throw new LiveBookingApiError(
+        errorInfoFromCode("INVALID_INPUT", "create-complaint", null, null),
+      );
+    }
+    const trimmedReason = input.reason.trim();
+    if (
+      trimmedReason.length < 1 ||
+      trimmedReason.length > COMPLAINT_REASON_MAX_LENGTH
+    ) {
+      throw new LiveBookingApiError(
+        errorInfoFromCode("INVALID_INPUT", "create-complaint", null, null),
+      );
+    }
+
+    try {
+      const response = await requestBff(
+        `/bookings/${bookingId}/complaints`,
+        {
+          method: "POST",
+          body: { reason: trimmedReason },
+          signal: options.signal,
+        },
+        (raw) => {
+          const decoded = decodeCustomerComplaint(raw);
+          if (decoded.bookingId !== bookingId) throw invalidResponse();
+          return decoded;
+        },
+      );
+      throwIfCancelled(options.signal);
+      cache?.invalidate(queryKeys.complaints.all());
+      return response.body as LiveCustomerComplaint;
+    } catch (error) {
+      if (isRequestCancelled(error)) throw error;
+      const wrapped = toLiveBookingError(error, "create-complaint");
+      if (wrapped.outcome === "unknown") {
+        cache?.invalidate(queryKeys.complaints.all());
+      }
+      throw wrapped;
+    }
+  }
+
+  async function listMyComplaints(
+    options: { signal?: AbortSignal } = {},
+  ): Promise<LiveCustomerComplaint[]> {
+    throwIfCancelled(options.signal);
+    const ticket = cache ? cache.ticket(queryKeys.complaints.mine()) : null;
+    try {
+      const response = await requestBff(
+        "/complaints/mine",
+        { method: "GET", signal: options.signal },
+        decodeCustomerComplaints,
+      );
+      throwIfCancelled(options.signal);
+      const complaints = response.body as LiveCustomerComplaint[];
+      if (
+        cache &&
+        ticket &&
+        !cache.write(ticket, complaints, queryFreshness.complaints)
+      ) {
+        throw new DOMException("Superseded", "AbortError");
+      }
+      return complaints;
+    } catch (error) {
+      if (isRequestCancelled(error)) throw error;
+      throw toLiveBookingError(error, "list-my-complaints");
+    }
+  }
+
+  async function getMyComplaintDetail(
+    complaintId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<LiveCustomerComplaint> {
+    throwIfCancelled(options.signal);
+    if (!validId(complaintId)) {
+      throw new LiveBookingApiError(
+        errorInfoFromCode("INVALID_INPUT", "get-my-complaint", null, null),
+      );
+    }
+    const ticket = cache
+      ? cache.ticket(queryKeys.complaints.detail(complaintId))
+      : null;
+    try {
+      const response = await requestBff(
+        `/complaints/mine/${complaintId}`,
+        { method: "GET", signal: options.signal },
+        (raw) => decodeCustomerComplaint(raw, complaintId),
+      );
+      throwIfCancelled(options.signal);
+      const detail = response.body as LiveCustomerComplaint;
+      if (
+        cache &&
+        ticket &&
+        !cache.write(ticket, detail, queryFreshness.complaints)
+      ) {
+        throw new DOMException("Superseded", "AbortError");
+      }
+      return detail;
+    } catch (error) {
+      if (isRequestCancelled(error)) throw error;
+      throw toLiveBookingError(error, "get-my-complaint");
+    }
+  }
+
   return {
     createBooking,
     listMyBookings,
     getMyBookingDetail,
     cancelMyBooking,
     getPublicAvailabilitySlot,
+    createBookingReview,
+    listMyReviews,
+    createBookingComplaint,
+    listMyComplaints,
+    getMyComplaintDetail,
   };
 }
 
@@ -1177,3 +1561,8 @@ export const listMyBookings = defaultApi.listMyBookings;
 export const getMyBookingDetail = defaultApi.getMyBookingDetail;
 export const cancelMyBooking = defaultApi.cancelMyBooking;
 export const getPublicAvailabilitySlot = defaultApi.getPublicAvailabilitySlot;
+export const createBookingReview = defaultApi.createBookingReview;
+export const listMyReviews = defaultApi.listMyReviews;
+export const createBookingComplaint = defaultApi.createBookingComplaint;
+export const listMyComplaints = defaultApi.listMyComplaints;
+export const getMyComplaintDetail = defaultApi.getMyComplaintDetail;

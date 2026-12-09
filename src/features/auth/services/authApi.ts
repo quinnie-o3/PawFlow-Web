@@ -52,6 +52,7 @@ export class AuthApiError extends Error {
   readonly retryAfterSeconds: number | null;
   /** Backend `message`, normalised to a string (may be English; not shown for known codes). */
   readonly serverMessage: string | null;
+  readonly correlationId: string | null;
 
   constructor(
     message: string,
@@ -61,6 +62,7 @@ export class AuthApiError extends Error {
       code?: string | null;
       retryAfterSeconds?: number | null;
       serverMessage?: string | null;
+      correlationId?: string | null;
     },
   ) {
     super(message);
@@ -71,6 +73,7 @@ export class AuthApiError extends Error {
     this.code = init.code && KNOWN_CODES.has(init.code) ? (init.code as AuthErrorCode) : null;
     this.retryAfterSeconds = init.retryAfterSeconds ?? null;
     this.serverMessage = init.serverMessage ?? null;
+    this.correlationId = init.correlationId ?? null;
   }
 
   get isTurnstileError(): boolean {
@@ -119,15 +122,26 @@ export function describeAuthError(error: AuthApiError, flow: AuthFlow): string {
   if (error.kind === "invalid-response") return error.message;
 
   const status = error.status ?? 0;
-  if (status === 400) {
+  if (status === 400 || status === 422) {
     if (flow === "resetPassword") return errors.resetLinkInvalid;
-    return error.serverMessage ? formatMessage(errors.validationWithDetail, { detail: error.serverMessage }) : errors.validation;
+    const detail = error.serverMessage?.trim() ?? "";
+    const isGenericOrDuplicate =
+      !detail ||
+      detail === "Không thể hoàn tất yêu cầu." ||
+      detail.startsWith("Thông tin chưa hợp lệ");
+    return isGenericOrDuplicate
+      ? errors.validation
+      : formatMessage(errors.validationWithDetail, { detail });
   }
   if (status === 401 && flow === "login") return errors.invalidCredentials;
   if (status === 409 && flow === "register") return errors.emailTaken;
   if (status === 403) return errors.forbidden;
   if (status === 429) return formatMessage(errors.rateLimited, { wait: waitText(error.retryAfterSeconds) });
-  if (status >= 500) return errors.server;
+  if (status >= 500) {
+    return error.correlationId
+      ? `${errors.server} Mã tham chiếu: ${error.correlationId}.`
+      : errors.server;
+  }
   return FLOW_FALLBACK[flow];
 }
 
@@ -160,6 +174,7 @@ export async function postAuthJson(flow: AuthFlow, payload: object, options: Pos
       const mapped = new AuthApiError(error.kind === "invalid-response" ? vi.auth.errors.server : "", {
         kind: error.kind, status: error.status, code: error.code, serverMessage: error.serverMessage,
         retryAfterSeconds: error.status === 429 || error.status === 503 ? error.retryAfterSeconds : null,
+        correlationId: error.correlationId,
       });
       throw withDescription(mapped, flow);
     }
